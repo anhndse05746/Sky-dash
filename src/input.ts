@@ -6,6 +6,7 @@ export const input = {
   fly: false,
   restart: false,
   pause: false,
+  toggleHitboxes: false,
 };
 
 const pointers = new Set<number>();
@@ -28,6 +29,8 @@ function onKeyDown(event: KeyboardEvent): void {
     input.restart = true;
   } else if (event.code === 'Escape' || event.code === 'KeyP') {
     input.pause = true;
+  } else if (event.code === 'KeyH') {
+    input.toggleHitboxes = true;
   }
 }
 
@@ -71,4 +74,5 @@ window.addEventListener('blur', releaseAll);
 export function consumeEdges(): void {
   input.restart = false;
   input.pause = false;
+  input.toggleHitboxes = false;
 }

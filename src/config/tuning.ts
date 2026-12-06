@@ -1,5 +1,5 @@
 /**
- * Designer knobs for the M1 greybox. Gameplay reads this file only.
+ * Designer knobs. Gameplay reads this file only.
  * Distances are metres, acceleration is m/s², speed is m/s, angles are radians.
  */
 export const tuning = {
@@ -48,15 +48,23 @@ export const tuning = {
   cameraLookYMin: 1.5,
   cameraLookYMax: 6.5,
 
-  // Test hazard: one static bar (#4).
+  // Beam Gate (#10). Hitbox is `hazardHitboxScale` of the mesh, about the center.
   hazardHitboxScale: 0.8,
-  minVerticalGap: 2.5,
   minSpawnAhead: 40,
-  firstHazardDistance: 72,
-  hazardSpacingMin: 28,
-  hazardSpacingMax: 42,
-  barWidth: 7.4,
-  barHeight: 1.8,
-  barDepth: 1,
-  hazardPool: 12,
+  barCrossSection: 0.5,
+  beamLengthMin: 3,
+  beamLengthMax: 6,
+  fairGap: 2.5,
+  beamRollAttempts: 16,
+  // Room for #14 to drop more than one gate in a 30 m chunk.
+  gatesPerChunk: 3,
+  tutorialEnd: 150,
+  tutorialGateA: 55,
+  tutorialGateALength: 5,
+  tutorialGateAY: 4,
+  tutorialGateAAngle: 0,
+  tutorialGateB: 120,
+  tutorialGateBLength: 4.5,
+  tutorialGateBY: 6.6,
+  tutorialGateBAngle: Math.PI / 2,
 };

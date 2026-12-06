@@ -64,13 +64,9 @@ export function createGame(scene: Scene, camera: PerspectiveCamera) {
     track.reset();
     track.update(player.z, origin);
     hazards.reset(runSeed);
-    hazards.update(player.z, horizon());
+    hazards.update(player.z, 0);
     chase.snap(player.y, player.z);
     syncUi();
-  }
-
-  function horizon(): number {
-    return player.z + (tuning.chunksAhead + 1) * tuning.chunkLength;
   }
 
   function rebase(): void {
@@ -101,12 +97,15 @@ export function createGame(scene: Scene, camera: PerspectiveCamera) {
     }
 
     track.update(player.z, origin);
-    hazards.update(player.z, horizon());
+    hazards.update(player.z, dt);
 
     const hitZ = hazards.hits(0, player.y, player.z);
     if (hitZ !== null) {
       // Park the capsule against the near face so it doesn't sit inside the bar.
-      const front = hitZ - tuning.barDepth * 0.5 - tuning.playerRadius;
+      const front =
+        hitZ -
+        tuning.barCrossSection * tuning.hazardHitboxScale * 0.5 -
+        tuning.playerRadius;
       if (player.z > front) {
         distance -= player.z - front;
         player.z = front;
@@ -125,6 +124,9 @@ export function createGame(scene: Scene, camera: PerspectiveCamera) {
 
   return {
     tick(frameDt: number): void {
+      if (input.toggleHitboxes) {
+        hazards.toggleHitboxes();
+      }
       if (phase === 'dead' && input.restart) {
         reset();
       }
@@ -167,6 +169,7 @@ export function createGame(scene: Scene, camera: PerspectiveCamera) {
         phase === 'running' && !paused,
         distance,
       );
+      hazards.draw(alpha);
       chase.update(drawY, drawZ, frameDt);
       syncUi();
       consumeEdges();

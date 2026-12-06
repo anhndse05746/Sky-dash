@@ -2,188 +2,337 @@ import {
   BoxGeometry,
   DynamicDrawUsage,
   InstancedMesh,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   type Scene,
 } from 'three';
+import {
+  acceptBeamPose,
+  applyBeamVariant,
+  assertBeamFairGapSpec,
+  chunkSeed,
+  createBeamGate,
+  driveBeamGate,
+  placeBeamGate,
+  planChunkBeams,
+  type BeamGate,
+  type BeamPlanConfig,
+  type PlannedBeam,
+  type RngState,
+} from './beam';
+import { verticalCapsuleHitsOrientedBox } from './collision';
 import { tuning } from './config/tuning';
-import { verticalCapsuleHitsAabb } from './collision';
-import { setScaledBox } from './instances';
+import { setOrientedBox } from './instances';
 
-type Hazard = {
-  active: boolean;
-  y: number;
-  z: number;
-};
+const CHUNK_COUNT = tuning.chunksBehind + 1 + tuning.chunksAhead;
+const POOL = CHUNK_COUNT * tuning.gatesPerChunk;
+const EMPTY = -1000001;
 
-function barCenterY(random: () => number): number {
-  const half = tuning.barHeight * 0.5;
-  const minY = tuning.floorY + half;
-  const maxY = tuning.ceilingY - half;
-  let y = minY + random() * (maxY - minY);
-  const gapBelow = y - half - tuning.floorY;
-  const gapAbove = tuning.ceilingY - (y + half);
-  if (gapBelow < tuning.minVerticalGap && gapAbove < tuning.minVerticalGap) {
-    y =
-      gapAbove >= gapBelow
-        ? tuning.ceilingY - tuning.minVerticalGap - half
-        : tuning.floorY + tuning.minVerticalGap + half;
-    if (y < minY) {
-      y = minY;
-    } else if (y > maxY) {
-      y = maxY;
-    }
+function assertTutorial(
+  name: string,
+  y: number,
+  length: number,
+  angle: number,
+): void {
+  const legal = acceptBeamPose(
+    0,
+    y,
+    length * tuning.hazardHitboxScale,
+    tuning.barCrossSection * tuning.hazardHitboxScale,
+    angle,
+    tuning.floorY,
+    tuning.ceilingY,
+    tuning.fairGap,
+  );
+  if (!legal) {
+    throw new Error(`${name} fails the fair-gap rule`);
   }
-  return y;
+}
+
+function lerpAngle(from: number, to: number, t: number): number {
+  let delta = to - from;
+  if (delta > Math.PI) {
+    delta -= Math.PI * 2;
+  } else if (delta < -Math.PI) {
+    delta += Math.PI * 2;
+  }
+  return from + delta * t;
 }
 
 export function createHazards(scene: Scene) {
-  const mesh = new InstancedMesh(
-    new BoxGeometry(1, 1, 1),
-    new MeshStandardMaterial({
-      color: '#ff3344',
-      roughness: 0.48,
-      metalness: 0.04,
-      emissive: '#ff3344',
-      emissiveIntensity: 0.18,
-    }),
-    tuning.hazardPool,
+  assertBeamFairGapSpec(
+    tuning.barCrossSection * tuning.hazardHitboxScale,
+    tuning.fairGap,
+    tuning.floorY,
+    tuning.ceilingY,
   );
+  assertTutorial(
+    'tutorial gate A',
+    tuning.tutorialGateAY,
+    tuning.tutorialGateALength,
+    tuning.tutorialGateAAngle,
+  );
+  assertTutorial(
+    'tutorial gate B',
+    tuning.tutorialGateBY,
+    tuning.tutorialGateBLength,
+    tuning.tutorialGateBAngle,
+  );
+  if (tuning.tutorialGateAAngle === tuning.tutorialGateBAngle) {
+    throw new Error('tutorial gates need different orientations');
+  }
+
+  const visual = new MeshStandardMaterial({
+    color: '#ff2ee6',
+    roughness: 0.42,
+    metalness: 0.05,
+    emissive: '#ff2ee6',
+    emissiveIntensity: 0.45,
+  });
+  const hitMaterial = new MeshBasicMaterial({
+    color: '#5dfff8',
+    wireframe: true,
+  });
+  hitMaterial.polygonOffset = true;
+  hitMaterial.polygonOffsetFactor = -4;
+  hitMaterial.polygonOffsetUnits = -4;
+
+  const geometry = new BoxGeometry(1, 1, 1);
+  const mesh = new InstancedMesh(geometry, visual, POOL);
   mesh.instanceMatrix.setUsage(DynamicDrawUsage);
   mesh.frustumCulled = false;
-  scene.add(mesh);
+  const hitMesh = new InstancedMesh(geometry, hitMaterial, POOL);
+  hitMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  hitMesh.frustumCulled = false;
+  hitMesh.visible = false;
+  hitMesh.renderOrder = 2;
+  scene.add(mesh, hitMesh);
 
-  const pool: Hazard[] = [];
-  for (let i = 0; i < tuning.hazardPool; i++) {
-    pool.push({ active: false, y: 0, z: 0 });
+  const pool: BeamGate[] = [];
+  for (let i = 0; i < POOL; i++) {
+    pool.push(createBeamGate());
+  }
+  const scratch: PlannedBeam[] = [];
+  for (let i = 0; i < tuning.gatesPerChunk; i++) {
+    scratch.push({ x: 0, y: 0, z: 0, angle: 0, length: 0 });
+  }
+  const planConfig: BeamPlanConfig = {
+    chunkLength: tuning.chunkLength,
+    floorY: tuning.floorY,
+    ceilingY: tuning.ceilingY,
+    lengthMin: tuning.beamLengthMin,
+    lengthMax: tuning.beamLengthMax,
+    hitboxScale: tuning.hazardHitboxScale,
+    crossSection: tuning.barCrossSection,
+    fairGap: tuning.fairGap,
+    tutorialEnd: tuning.tutorialEnd,
+    rollAttempts: tuning.beamRollAttempts,
+    tutorialA: {
+      z: tuning.tutorialGateA,
+      y: tuning.tutorialGateAY,
+      angle: tuning.tutorialGateAAngle,
+      length: tuning.tutorialGateALength,
+    },
+    tutorialB: {
+      z: tuning.tutorialGateB,
+      y: tuning.tutorialGateBY,
+      angle: tuning.tutorialGateBAngle,
+      length: tuning.tutorialGateBLength,
+    },
+  };
+
+  const slotChunk = new Int32Array(CHUNK_COUNT);
+  const rng: RngState = { s: 1 };
+  let runSeed = 1;
+  let origin = 0;
+  let baseIndex = 0;
+  let windowDirty = true;
+  let meshDirty = true;
+  let moving = false;
+  let showHitboxes = false;
+
+  function slotOf(chunkIndex: number): number {
+    const wrapped = chunkIndex % CHUNK_COUNT;
+    return wrapped < 0 ? wrapped + CHUNK_COUNT : wrapped;
   }
 
-  let nextZ = tuning.minSpawnAhead;
-  let rngState = 1;
-
-  function random(): number {
-    rngState = (rngState + 0x6d2b79f5) | 0;
-    let t = Math.imul(rngState ^ (rngState >>> 15), 1 | rngState);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  }
-
-  function writeOne(index: number): void {
-    const hazard = pool[index];
-    if (!hazard.active) {
-      setScaledBox(mesh, index, 0, -40, 0, 0.01, 0.01, 0.01);
-      return;
-    }
-    setScaledBox(
-      mesh,
-      index,
-      0,
-      hazard.y,
-      hazard.z,
-      tuning.barWidth,
-      tuning.barHeight,
-      tuning.barDepth,
-    );
-  }
-
-  function writeAll(): void {
-    for (let i = 0; i < pool.length; i++) {
-      writeOne(i);
-    }
-    mesh.instanceMatrix.needsUpdate = true;
-  }
-
-  function spawn(index: number): void {
-    const hazard = pool[index];
-    hazard.active = true;
-    hazard.y = barCenterY(random);
-    hazard.z = nextZ;
-    const span = tuning.hazardSpacingMax - tuning.hazardSpacingMin;
-    nextZ += tuning.hazardSpacingMin + random() * span;
-    writeOne(index);
-    mesh.instanceMatrix.needsUpdate = true;
-  }
-
-  function fill(horizon: number): void {
-    if (nextZ >= horizon) {
-      return;
-    }
-    for (let i = 0; i < pool.length; i++) {
-      if (pool[i].active) {
-        continue;
+  function clearChunk(chunkIndex: number): void {
+    for (let i = 0; i < POOL; i++) {
+      if (pool[i].chunkIndex === chunkIndex) {
+        pool[i].active = false;
       }
-      spawn(i);
-      if (nextZ >= horizon) {
+    }
+  }
+
+  function acquire(): BeamGate | null {
+    for (let i = 0; i < POOL; i++) {
+      if (!pool[i].active) {
+        return pool[i];
+      }
+    }
+    return null;
+  }
+
+  function fillChunk(chunkIndex: number): void {
+    rng.s = chunkSeed(runSeed, chunkIndex);
+    const count = planChunkBeams(chunkIndex, rng, planConfig, scratch);
+    for (let i = 0; i < count; i++) {
+      const pose = scratch[i];
+      const gate = acquire();
+      if (!gate) {
         return;
       }
+      placeBeamGate(
+        gate,
+        chunkIndex,
+        pose.x,
+        pose.y,
+        pose.z - origin,
+        pose.angle,
+        pose.length,
+      );
+      // #19 picks slide/swing here. Phase is stored either way.
+      applyBeamVariant(gate, rng);
     }
+  }
+
+  function rebuild(): void {
+    for (let i = 0; i < CHUNK_COUNT; i++) {
+      const chunkIndex = baseIndex + i;
+      const slot = slotOf(chunkIndex);
+      if (slotChunk[slot] === chunkIndex) {
+        continue;
+      }
+      const previous = slotChunk[slot];
+      slotChunk[slot] = chunkIndex;
+      if (previous !== EMPTY) {
+        clearChunk(previous);
+      }
+      fillChunk(chunkIndex);
+    }
+    meshDirty = true;
+  }
+
+  function hide(index: number): void {
+    setOrientedBox(mesh, index, 0, -40, 0, 0.01, 0.01, 0.01, 0);
+    setOrientedBox(hitMesh, index, 0, -40, 0, 0.01, 0.01, 0.01, 0);
   }
 
   return {
     reset(seed: number): void {
-      // Adjacent seeds of a raw counter stay correlated for the first sample.
-      let mixed = seed | 0;
-      mixed = Math.imul(mixed ^ (mixed >>> 16), 0x7feb352d);
-      mixed = Math.imul(mixed ^ (mixed >>> 15), 0x846ca68b);
-      rngState = mixed ^ (mixed >>> 16) || 1;
-      nextZ = tuning.firstHazardDistance + tuning.barDepth * 0.5;
-      for (let i = 0; i < pool.length; i++) {
+      runSeed = seed | 0 || 1;
+      origin = 0;
+      windowDirty = true;
+      moving = false;
+      for (let i = 0; i < POOL; i++) {
         pool[i].active = false;
       }
-      writeAll();
+      for (let i = 0; i < CHUNK_COUNT; i++) {
+        slotChunk[i] = EMPTY;
+      }
     },
-    update(playerZ: number, horizon: number): void {
-      const behind = playerZ + tuning.cameraOffsetZ - tuning.chunkLength;
-      let recycled = false;
-      for (let i = 0; i < pool.length; i++) {
-        const hazard = pool[i];
-        if (hazard.active && hazard.z < behind) {
-          hazard.active = false;
-          recycled = true;
+    /** Fixed step. Advances each gate, then recycles chunk slots that fell behind. */
+    update(playerZ: number, dt: number): void {
+      const needed =
+        Math.floor((playerZ + origin) / tuning.chunkLength) -
+        tuning.chunksBehind;
+      if (windowDirty || needed !== baseIndex) {
+        baseIndex = needed;
+        windowDirty = false;
+        rebuild();
+      }
+      moving = false;
+      for (let i = 0; i < POOL; i++) {
+        const gate = pool[i];
+        if (!gate.active) {
+          continue;
+        }
+        gate.prevX = gate.x;
+        gate.prevY = gate.y;
+        gate.prevZ = gate.z;
+        gate.prevAngle = gate.angle;
+        gate.time += dt;
+        if (driveBeamGate(gate)) {
+          moving = true;
         }
       }
-      if (recycled) {
-        writeAll();
-      }
-      const earliest = playerZ + tuning.minSpawnAhead + tuning.barDepth * 0.5;
-      if (nextZ < earliest) {
-        nextZ = earliest;
-      }
-      fill(horizon);
     },
     shift(delta: number): void {
-      nextZ -= delta;
-      for (let i = 0; i < pool.length; i++) {
-        pool[i].z -= delta;
+      origin += delta;
+      for (let i = 0; i < POOL; i++) {
+        const gate = pool[i];
+        gate.z0 -= delta;
+        gate.z -= delta;
+        gate.prevZ -= delta;
       }
-      writeAll();
+      meshDirty = true;
     },
-    /** Bar center z when the capsule overlaps that bar's hitbox, otherwise null. */
-    hits(x: number, y: number, z: number): number | null {
+    /** Interpolated poses. Skips the upload while every live gate is static. */
+    draw(alpha: number): void {
+      if (!meshDirty && !moving) {
+        return;
+      }
+      const cross = tuning.barCrossSection;
       const scale = tuning.hazardHitboxScale;
-      const hx = tuning.barWidth * scale * 0.5;
-      const hy = tuning.barHeight * scale * 0.5;
-      const hz = tuning.barDepth * scale * 0.5;
-      for (let i = 0; i < pool.length; i++) {
-        const hazard = pool[i];
-        if (!hazard.active) {
+      for (let i = 0; i < POOL; i++) {
+        const gate = pool[i];
+        if (!gate.active) {
+          hide(i);
+          continue;
+        }
+        const x = gate.prevX + (gate.x - gate.prevX) * alpha;
+        const y = gate.prevY + (gate.y - gate.prevY) * alpha;
+        const z = gate.prevZ + (gate.z - gate.prevZ) * alpha;
+        const angle = lerpAngle(gate.prevAngle, gate.angle, alpha);
+        setOrientedBox(mesh, i, x, y, z, gate.length, cross, cross, angle);
+        setOrientedBox(
+          hitMesh,
+          i,
+          x,
+          y,
+          z,
+          gate.length * scale,
+          cross * scale,
+          cross * scale,
+          angle,
+        );
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      hitMesh.instanceMatrix.needsUpdate = true;
+      meshDirty = false;
+    },
+    toggleHitboxes(): void {
+      showHitboxes = !showHitboxes;
+      hitMesh.visible = showHitboxes;
+      visual.transparent = showHitboxes;
+      visual.opacity = showHitboxes ? 0.38 : 1;
+      visual.depthWrite = !showHitboxes;
+      visual.needsUpdate = true;
+    },
+    /** Driven-pose center z when the capsule touches that gate, else null. */
+    hits(x: number, y: number, z: number): number | null {
+      const halfCross = tuning.barCrossSection * tuning.hazardHitboxScale * 0.5;
+      for (let i = 0; i < POOL; i++) {
+        const gate = pool[i];
+        if (!gate.active) {
           continue;
         }
         if (
-          verticalCapsuleHitsAabb(
+          verticalCapsuleHitsOrientedBox(
             x,
             y,
             z,
             tuning.playerRadius,
             tuning.playerHeight,
-            -hx,
-            hazard.y - hy,
-            hazard.z - hz,
-            hx,
-            hazard.y + hy,
-            hazard.z + hz,
+            gate.x,
+            gate.y,
+            gate.z,
+            gate.angle,
+            gate.length * tuning.hazardHitboxScale * 0.5,
+            halfCross,
           )
         ) {
-          return hazard.z;
+          return gate.z;
         }
       }
       return null;
