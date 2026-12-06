@@ -2,12 +2,21 @@ import {
   BoxGeometry,
   DynamicDrawUsage,
   InstancedMesh,
+  Matrix4,
   MeshStandardMaterial,
   type Scene,
 } from 'three';
+import { assets } from './config/assets';
 import { tuning } from './config/tuning';
 import { verticalCapsuleHitsAabb } from './collision';
 import { setScaledBox } from './instances';
+import {
+  litMaterial,
+  loadBaked,
+  makeInstances,
+  neonMaterial,
+  warnGreybox,
+} from './models';
 
 type Hazard = {
   active: boolean;
@@ -52,6 +61,9 @@ export function createHazards(scene: Scene) {
   mesh.frustumCulled = false;
   scene.add(mesh);
 
+  let gateLit: InstancedMesh | null = null;
+  let gateNeon: InstancedMesh | null = null;
+
   const pool: Hazard[] = [];
   for (let i = 0; i < tuning.hazardPool; i++) {
     pool.push({ active: false, y: 0, z: 0 });
@@ -67,8 +79,28 @@ export function createHazards(scene: Scene) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
 
+  function touch(): void {
+    if (gateLit && gateNeon) {
+      gateLit.instanceMatrix.needsUpdate = true;
+      gateNeon.instanceMatrix.needsUpdate = true;
+      return;
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+
   function writeOne(index: number): void {
     const hazard = pool[index];
+    if (gateLit && gateNeon) {
+      if (!hazard.active) {
+        setScaledBox(gateLit, index, 0, -40, 0, 0.01, 0.01, 0.01);
+        setScaledBox(gateNeon, index, 0, -40, 0, 0.01, 0.01, 0.01);
+        return;
+      }
+      // Length and section are baked into the geometry. Place the root.
+      setScaledBox(gateLit, index, 0, hazard.y, hazard.z, 1, 1, 1);
+      setScaledBox(gateNeon, index, 0, hazard.y, hazard.z, 1, 1, 1);
+      return;
+    }
     if (!hazard.active) {
       setScaledBox(mesh, index, 0, -40, 0, 0.01, 0.01, 0.01);
       return;
@@ -89,7 +121,7 @@ export function createHazards(scene: Scene) {
     for (let i = 0; i < pool.length; i++) {
       writeOne(i);
     }
-    mesh.instanceMatrix.needsUpdate = true;
+    touch();
   }
 
   function spawn(index: number): void {
@@ -100,7 +132,7 @@ export function createHazards(scene: Scene) {
     const span = tuning.hazardSpacingMax - tuning.hazardSpacingMin;
     nextZ += tuning.hazardSpacingMin + random() * span;
     writeOne(index);
-    mesh.instanceMatrix.needsUpdate = true;
+    touch();
   }
 
   function fill(horizon: number): void {
@@ -117,6 +149,28 @@ export function createHazards(scene: Scene) {
       }
     }
   }
+
+  const gateFit = new Matrix4().makeScale(
+    assets.gate.scaleX,
+    assets.gate.scaleY,
+    assets.gate.scaleZ,
+  );
+  void loadBaked(assets.gate.file, assets.gate.morph, gateFit)
+    .then((baked) => {
+      gateLit = makeInstances(baked.lit, litMaterial, tuning.hazardPool);
+      gateNeon = makeInstances(baked.neon, neonMaterial, tuning.hazardPool);
+      writeAll();
+      scene.add(gateLit, gateNeon);
+      scene.remove(mesh);
+      mesh.geometry.dispose();
+      const material = mesh.material;
+      if (!Array.isArray(material)) {
+        material.dispose();
+      }
+    })
+    .catch((error: unknown) => {
+      warnGreybox('beam_gate', error);
+    });
 
   return {
     reset(seed: number): void {

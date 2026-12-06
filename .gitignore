@@ -1,6 +1,8 @@
 node_modules
 dist
 .vite
+# Copied from assets/models by the Vite plugin. Do not commit the duplicates.
+public/models/
 .DS_Store
 *.local
 .env

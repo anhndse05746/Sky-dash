@@ -9,14 +9,14 @@ export class FpsMeter {
     this.el = el;
   }
 
-  frame(now: number): void {
+  frame(now: number, drawCalls: number): void {
     this.frames += 1;
     const elapsed = now - this.lastSample;
     if (elapsed < SAMPLE_MS) {
       return;
     }
     const fps = (this.frames * 1000) / elapsed;
-    this.el.textContent = `${Math.round(fps)} FPS`;
+    this.el.textContent = `${Math.round(fps)} FPS · ${drawCalls} draws`;
     this.frames = 0;
     this.lastSample = now;
   }
