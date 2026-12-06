@@ -6,6 +6,9 @@ import {
   type Scene,
 } from 'three';
 import { tuning } from './config/tuning';
+import { stepVertical } from './physics';
+
+const FLOOR_LIFT = 0.02;
 
 const cylinderLength = tuning.playerHeight - tuning.playerRadius * 2;
 
@@ -46,31 +49,12 @@ export function createPlayer(scene: Scene): Player {
   return { mesh, y: yMin, z: 0, prevY: yMin, prevZ: 0, vy: 0, yMin, yMax };
 }
 
-/** Semi-implicit Euler. Thrust is an upward accel, so held net accel is thrust − gravity. */
 export function stepPlayerVertical(
   player: Player,
   fly: boolean,
   dt: number,
 ): void {
-  const accel = fly ? tuning.thrust - tuning.gravity : -tuning.gravity;
-  player.vy += accel * dt;
-  if (player.vy > tuning.maxRiseSpeed) {
-    player.vy = tuning.maxRiseSpeed;
-  } else if (player.vy < -tuning.maxFallSpeed) {
-    player.vy = -tuning.maxFallSpeed;
-  }
-  player.y += player.vy * dt;
-  if (player.y < player.yMin) {
-    player.y = player.yMin;
-    if (player.vy < 0) {
-      player.vy = 0;
-    }
-  } else if (player.y > player.yMax) {
-    player.y = player.yMax;
-    if (player.vy > 0) {
-      player.vy = 0;
-    }
-  }
+  stepVertical(player, fly, dt);
 }
 
 export function drawPlayer(
@@ -86,7 +70,7 @@ export function drawPlayer(
       ? (1 - Math.cos(distance * tuning.runBobFrequency)) * 0.5 * tuning.runBob
       : 0;
   // Keep the contact point off the floor plane so the capsule does not z-fight.
-  player.mesh.position.set(0, y + bob + 0.02, z);
+  player.mesh.position.set(0, y + bob + FLOOR_LIFT, z);
   const tilt =
     player.vy > 0
       ? player.vy / tuning.maxRiseSpeed

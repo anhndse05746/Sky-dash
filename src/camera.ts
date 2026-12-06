@@ -8,38 +8,26 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 export function createChaseCamera(camera: PerspectiveCamera) {
-  let y = tuning.cameraYMin;
+  let y = tuning.camYMin;
 
   function place(playerY: number, playerZ: number): void {
-    camera.position.set(
-      tuning.cameraOffsetX,
-      y,
-      playerZ + tuning.cameraOffsetZ,
-    );
-    lookTarget.set(
-      0,
-      clamp(playerY, tuning.cameraLookYMin, tuning.cameraLookYMax),
-      playerZ + tuning.cameraLookAhead,
-    );
+    camera.position.set(tuning.camOffsetX, y, playerZ + tuning.camOffsetZ);
+    lookTarget.set(0, playerY, playerZ + tuning.camLookAhead);
     camera.lookAt(lookTarget);
   }
 
   return {
     snap(playerY: number, playerZ: number): void {
-      y = clamp(
-        playerY + tuning.cameraOffsetY,
-        tuning.cameraYMin,
-        tuning.cameraYMax,
-      );
+      y = clamp(playerY + tuning.camOffsetY, tuning.camYMin, tuning.camYMax);
       place(playerY, playerZ);
     },
     update(playerY: number, playerZ: number, dt: number): void {
       const target = clamp(
-        playerY + tuning.cameraOffsetY,
-        tuning.cameraYMin,
-        tuning.cameraYMax,
+        playerY + tuning.camOffsetY,
+        tuning.camYMin,
+        tuning.camYMax,
       );
-      const blend = 1 - Math.exp(-tuning.cameraYSmoothRate * dt);
+      const blend = 1 - Math.exp(-tuning.camYSmooth * dt);
       y += (target - y) * blend;
       place(playerY, playerZ);
     },

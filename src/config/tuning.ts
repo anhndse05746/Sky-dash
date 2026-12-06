@@ -11,7 +11,7 @@ export const tuning = {
   floorY: 0,
   ceilingY: 8,
   fixedDt: 1 / 120,
-  maxFrameDt: 0.1,
+  maxAccumulator: 0.25,
 
   // Capsule collider (#4). Height is the full capsule, including both caps.
   playerRadius: 0.4,
@@ -22,34 +22,32 @@ export const tuning = {
 
   // Endless track (#3).
   startSpeed: 8,
-  speedRamp: 0.1,
+  speedAccel: 0.1,
   maxSpeed: 20,
   chunkLength: 30,
   chunksAhead: 6,
   chunksBehind: 1,
-  rebaseDistance: 1000,
+  originStep: 1000,
   tunnelWidth: 8,
   wallThickness: 0.5,
   slabThickness: 0.4,
   stripeSpacing: 5,
   postSpacing: 10,
 
-  // Chase camera (#2). Y is smoothed, then clamped so the corridor stays in frame.
-  cameraOffsetX: 0,
-  cameraOffsetY: 2.5,
-  cameraOffsetZ: -7,
-  cameraLookAhead: 6,
-  cameraYSmoothRate: 8,
-  cameraFov: 60,
+  // Chase camera. Values are GDD §6 / §17. Look-at Y is the player's Y.
+  camOffsetX: 0,
+  camOffsetY: 2.5,
+  camOffsetZ: -10,
+  camLookAhead: 6,
+  camYSmooth: 8,
+  fov: 60,
   cameraNear: 0.1,
   cameraFar: 280,
-  cameraYMin: 3,
-  cameraYMax: 5,
-  cameraLookYMin: 1.5,
-  cameraLookYMax: 6.5,
+  camYMin: 2.5,
+  camYMax: 5.5,
 
   // Test hazard: one static bar (#4).
-  hazardHitboxScale: 0.8,
+  hitboxScale: 0.8,
   minVerticalGap: 2.5,
   minSpawnAhead: 40,
   firstHazardDistance: 72,

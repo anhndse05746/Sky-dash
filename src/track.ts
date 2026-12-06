@@ -1,5 +1,4 @@
 import {
-  BoxGeometry,
   Color,
   DynamicDrawUsage,
   InstancedMesh,
@@ -7,7 +6,7 @@ import {
   type Scene,
 } from 'three';
 import { tuning } from './config/tuning';
-import { setScaledBox } from './instances';
+import { setScaledBox, unitBox } from './instances';
 
 const CHUNK_COUNT = tuning.chunksBehind + 1 + tuning.chunksAhead;
 const STRIPES_PER_CHUNK = Math.floor(tuning.chunkLength / tuning.stripeSpacing);
@@ -27,34 +26,34 @@ function laneMaterial(color: string): MeshStandardMaterial {
 }
 
 function makeMesh(
-  geometry: BoxGeometry,
   material: MeshStandardMaterial,
   count: number,
 ): InstancedMesh {
-  const mesh = new InstancedMesh(geometry, material, count);
+  const mesh = new InstancedMesh(unitBox, material, count);
   mesh.instanceMatrix.setUsage(DynamicDrawUsage);
   mesh.frustumCulled = false;
   return mesh;
 }
 
 export function createTrack(scene: Scene) {
-  const box = new BoxGeometry(1, 1, 1);
-  const floors = makeMesh(box, laneMaterial('#5c6770'), CHUNK_COUNT);
-  const ceilings = makeMesh(box, laneMaterial('#d5dde6'), CHUNK_COUNT);
-  const walls = makeMesh(box, laneMaterial('#3e4852'), CHUNK_COUNT * 2);
+  const floors = makeMesh(laneMaterial('#5c6770'), CHUNK_COUNT);
+  const ceilings = makeMesh(laneMaterial('#d5dde6'), CHUNK_COUNT);
+  const walls = makeMesh(laneMaterial('#3e4852'), CHUNK_COUNT * 2);
   const stripeMaterial = laneMaterial('#ffffff');
   stripeMaterial.polygonOffset = true;
   stripeMaterial.polygonOffsetFactor = -2;
   stripeMaterial.polygonOffsetUnits = -2;
-  const stripes = makeMesh(
-    box,
-    stripeMaterial,
-    CHUNK_COUNT * STRIPES_PER_CHUNK * 2,
-  );
+  const stripeCount = CHUNK_COUNT * STRIPES_PER_CHUNK * 2;
+  const stripes = makeMesh(stripeMaterial, stripeCount);
   const floorStripe = new Color('#e7eef5');
   const ceilingStripe = new Color('#6d7b8a');
+  for (let i = 0; i < stripeCount; i++) {
+    stripes.setColorAt(i, i % 2 === 0 ? floorStripe : ceilingStripe);
+  }
+  if (stripes.instanceColor) {
+    stripes.instanceColor.needsUpdate = true;
+  }
   const posts = makeMesh(
-    box,
     laneMaterial('#2c343c'),
     CHUNK_COUNT * POSTS_PER_CHUNK,
   );
@@ -134,7 +133,6 @@ export function createTrack(scene: Scene) {
           STRIPE_THICK,
           STRIPE_DEPTH,
         );
-        stripes.setColorAt(stripe, floorStripe);
         stripe += 1;
         setScaledBox(
           stripes,
@@ -146,7 +144,6 @@ export function createTrack(scene: Scene) {
           STRIPE_THICK,
           STRIPE_DEPTH,
         );
-        stripes.setColorAt(stripe, ceilingStripe);
         stripe += 1;
       }
 
@@ -183,9 +180,6 @@ export function createTrack(scene: Scene) {
     ceilings.instanceMatrix.needsUpdate = true;
     walls.instanceMatrix.needsUpdate = true;
     stripes.instanceMatrix.needsUpdate = true;
-    if (stripes.instanceColor) {
-      stripes.instanceColor.needsUpdate = true;
-    }
     posts.instanceMatrix.needsUpdate = true;
   }
 

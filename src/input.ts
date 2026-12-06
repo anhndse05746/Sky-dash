@@ -6,6 +6,7 @@ export const input = {
   fly: false,
   restart: false,
   pause: false,
+  hidden: false,
 };
 
 const pointers = new Set<number>();
@@ -67,8 +68,15 @@ window.addEventListener('pointerdown', onPointerDown);
 window.addEventListener('pointerup', onPointerUp);
 window.addEventListener('pointercancel', onPointerUp);
 window.addEventListener('blur', releaseAll);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    releaseAll();
+    input.hidden = true;
+  }
+});
 
 export function consumeEdges(): void {
   input.restart = false;
   input.pause = false;
+  input.hidden = false;
 }

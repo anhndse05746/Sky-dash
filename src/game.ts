@@ -3,6 +3,7 @@ import { createChaseCamera } from './camera';
 import { tuning } from './config/tuning';
 import { createHazards } from './hazards';
 import { consumeEdges, input } from './input';
+import { consumeAccumulator } from './physics';
 import { createPlayer, drawPlayer, stepPlayerVertical } from './player';
 import { createTrack } from './track';
 
@@ -32,6 +33,7 @@ export function createGame(scene: Scene, camera: PerspectiveCamera) {
   let paused = false;
   let shown: Shown = 'running';
   let accumulator = 0;
+  let alpha = 1;
   let speed = tuning.startSpeed;
   let distance = 0;
   let origin = 0;
@@ -48,7 +50,7 @@ export function createGame(scene: Scene, camera: PerspectiveCamera) {
     pausedEl.hidden = view !== 'paused';
   }
 
-  function reset(): void {
+  function reset(next: Phase): void {
     runSeed = (runSeed + 1) | 0;
     player.y = player.yMin;
     player.z = 0;
@@ -59,8 +61,9 @@ export function createGame(scene: Scene, camera: PerspectiveCamera) {
     distance = 0;
     origin = 0;
     accumulator = 0;
+    alpha = 1;
     paused = false;
-    phase = 'title';
+    phase = next;
     track.reset();
     track.update(player.z, origin);
     hazards.reset(runSeed);
@@ -74,7 +77,7 @@ export function createGame(scene: Scene, camera: PerspectiveCamera) {
   }
 
   function rebase(): void {
-    const delta = tuning.rebaseDistance;
+    const delta = tuning.originStep;
     origin += delta;
     player.z -= delta;
     player.prevZ -= delta;
@@ -88,7 +91,7 @@ export function createGame(scene: Scene, camera: PerspectiveCamera) {
 
     stepPlayerVertical(player, input.fly, dt);
 
-    speed += tuning.speedRamp * dt;
+    speed += tuning.speedAccel * dt;
     if (speed > tuning.maxSpeed) {
       speed = tuning.maxSpeed;
     }
@@ -96,7 +99,7 @@ export function createGame(scene: Scene, camera: PerspectiveCamera) {
     player.z += moved;
     distance += moved;
 
-    if (player.z >= tuning.rebaseDistance) {
+    if (player.z >= tuning.originStep) {
       rebase();
     }
 
@@ -107,7 +110,7 @@ export function createGame(scene: Scene, camera: PerspectiveCamera) {
     if (hitZ !== null) {
       // Park the capsule against the near face so it doesn't sit inside the bar.
       const front = hitZ - tuning.barDepth * 0.5 - tuning.playerRadius;
-      if (player.z > front) {
+      if (player.prevZ <= front && player.z > front) {
         distance -= player.z - front;
         player.z = front;
       }
@@ -121,40 +124,33 @@ export function createGame(scene: Scene, camera: PerspectiveCamera) {
     return true;
   }
 
-  reset();
+  reset('title');
 
   return {
     tick(frameDt: number): void {
+      if (input.hidden && phase === 'running') {
+        paused = true;
+        accumulator = 0;
+      }
       if (phase === 'dead' && input.restart) {
-        reset();
+        reset('running');
       }
       if (phase === 'title' && input.fly) {
         phase = 'running';
       }
       if (phase === 'running' && input.pause) {
         paused = !paused;
-        if (paused) {
-          accumulator = 0;
-        }
+        accumulator = 0;
       }
 
-      let alpha = 1;
       if (phase === 'running' && !paused) {
-        accumulator += frameDt;
-        let steps = 0;
-        const maxSteps = Math.ceil(tuning.maxFrameDt / tuning.fixedDt);
-        while (accumulator >= tuning.fixedDt && steps < maxSteps) {
-          const alive = step(tuning.fixedDt);
-          accumulator -= tuning.fixedDt;
-          steps += 1;
-          if (!alive) {
-            accumulator = 0;
-            break;
-          }
-        }
-        if (steps === maxSteps) {
-          accumulator = 0;
-        }
+        accumulator = consumeAccumulator(
+          accumulator,
+          frameDt,
+          tuning.fixedDt,
+          tuning.maxAccumulator,
+          step,
+        );
         alpha = accumulator / tuning.fixedDt;
       }
 
