@@ -4,7 +4,7 @@
 
 | | |
 | --- | --- |
-| Stack | TypeScript, Vite, Three.js, free CC0 assets |
+| Stack | TypeScript, Vite, Three.js. Meshes in [PR #9](https://github.com/anhndse05746/Sky-dash/pull/9) are project-owned originals; any third-party asset must be CC0 |
 | Target | Smooth ~60 FPS in a desktop browser on a normal laptop |
 | Goal | Fun enough that the owner can decide whether to monetize |
 | Play space | Third-person endless runner. One button. |
@@ -209,7 +209,7 @@ Original names only. Hitboxes are **80% of visual size**, scaled about the visua
 
 | Hazard | Read | Color |
 | --- | --- | --- |
-| Beam Gate | Static bar you thread | Magenta |
+| Beam Gate | Bar you thread (static, slide, or swing) | Magenta |
 | Spinner Rod | Timing — the bar is turning | Amber |
 | Seeker Drone | Homes, then commits | Crimson |
 
@@ -232,6 +232,60 @@ Hitbox: the same box scaled by **0.8** about its center. Length becomes 0.8 × v
 | Fair gap | Largest open Y interval in y ∈ [0, 8] at x = 0 is **≥ 2.5 m** |
 
 Open Y is any point in that span the hitbox rectangle does **not** cover. Reject and reroll failures. A horizontal bar blocks only its 0.4 m of hitbox thickness. A vertical bar blocks 0.8 × its visual length. A 6 m vertical bar therefore blocks 4.8 m and only passes if it sits high or low enough to leave a 2.5 m slot (it may run past the floor or the ceiling). A centered 6 m bar leaves two 1.6 m gaps and is rejected. Nova's capsule is 1.6 m tall, so a 2.5 m gap leaves 0.9 m of slack.
+
+#### Moving Beam Gates
+
+Spec: [#19](https://github.com/anhndse05746/Sky-dash/issues/19). Builds on [#10](https://github.com/anhndse05746/Sky-dash/issues/10) (Beam Gate) and [#14](https://github.com/anhndse05746/Sky-dash/issues/14) (hazard scheduler). The motion type is picked **after** the scheduler picks Beam Gate. The 40/35/25 mix in #14 is unchanged.
+
+**Motion types**
+
+| Type     | What it does                                                                                                | Formula                         |
+| -------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `static` | Same as #10                                                                                                 | none                            |
+| `slide`  | Whole gate moves up/down (sine)                                                                             | `y(t) = y0 + A·sin(2π·f·t + φ)` |
+| `swing`  | Gate tilts around its own center like a pendulum (NOT a full spin; full spin is the Spinner Rod's identity) | `θ(t) = θmax·sin(2π·f·t + φ)`   |
+
+The phase `φ` comes from the seeded RNG (#14), so neighbouring gates never move in sync.
+
+**Difficulty by distance**
+
+Let `t_s = clamp((d − 300)/1500, 0, 1)` for slide, and `t_w = clamp((d − 800)/1500, 0, 1)` for swing.
+
+| Parameter                      | Start       | Max    | Formula                                                                                                          |
+| ------------------------------ | ----------- | ------ | ---------------------------------------------------------------------------------------------------------------- |
+| Slide starts                   | 300 m       | —      | first one is a lone, hand-tuned gate at 300 m with A = 0.5 m, f = 0.25 Hz, and a coin line tracing the safe path |
+| Slide amplitude A              | 0.5 m       | 1.5 m  | `0.5 + 1.0·t_s`                                                                                                  |
+| Slide frequency f              | 0.25 Hz     | 0.5 Hz | `0.25 + 0.25·t_s`                                                                                                |
+| Swing starts                   | 800 m       | —      | first one is a lone gate at 800 m                                                                                |
+| Swing angle θmax               | 20°         | 45°    | `20 + 25·t_w`                                                                                                    |
+| Swing frequency f              | 0.3 Hz      | 0.5 Hz | `0.3 + 0.2·t_w`                                                                                                  |
+| Share of Beam Gates that move  | 0% (<300 m) | 60%    | `0.6·clamp((d − 300)/1200, 0, 1)`                                                                                |
+| Swing share among moving gates | 0% (<800 m) | 40%    | `0.4·t_w`                                                                                                        |
+
+Sanity check: the fastest slide peaks at 2π·1.5·0.5 ≈ 4.7 m/s, well under the 9 m/s rise cap and 14 m/s fall cap. The player can always follow the gap.
+
+**Fair-gap rule while moving**
+
+1. **Instant gap:** sample the motion at 16 points per period. At every sample, the largest free vertical span at the gate (inside y 0.8–7.2, using hitbox size) must be ≥ 2.5 m. If it fails, reduce A (or θmax) in 0.1 steps until it passes. If that still fails, the gate becomes `static`.
+2. **Followable:** the gap center must move at ≤ 6 m/s at its peak. This is already true with the numbers above, but assert it.
+3. **Spacing:** the next hazard after a moving gate gets 1.2× `spacing(d)`.
+4. **No stacking:** no moving gate within ±15 m of a Seeker Drone latch point, and never two `swing` gates in a row.
+5. **Coins:** coin patterns near a moving gate keep 1 m clearance from the gate's whole **swept** envelope, not just its spawn pose.
+
+**Readability**
+
+- A moving gate shows a thin, dim guide rail along its travel range. Use one shared thin box or line mesh per gate from the pool, so no new materials are needed.
+- Same magenta color as static gates. Do not add a new hue.
+
+**Performance**
+
+- Motion is analytic on the CPU: each frame only updates the gate's transform. No new geometry, no per-frame allocation, and gates reuse #10's pool.
+- Collision uses the same function, evaluated at fixed-step time (1/120 s). The hitbox is the 80% oriented box moving with the visual. Swing uses an OBB-vs-capsule test.
+- Expect at most about 6 moving gates active at once. Add no draw calls beyond the guide rail (instanced, or merged with the gate if easy).
+
+**`beamMotion`**
+
+All numbers live in one config object `beamMotion` (starts, A/f/θ ranges, ramp lengths, shares, sample count, spacing multiplier). The dev overlay from #14 shows each gate's type, A or θ, and f, and can force `slide` or `swing` for testing. Rows are in §17.
 
 ### Spinner Rod
 
@@ -389,6 +443,8 @@ Content unlocks by absolute distance. Group spacing is a separate ramp.
 
 A **group is one hazard** in v0.1. No stacks, no overlapping Z.
 
+Beam Gate motion is not a fourth hazard and does not change the weights above. The scheduler picks Beam Gate first; `static`, `slide`, or `swing` is picked after that. Before 300 m every Beam Gate is static. Slide starts at 300 m, swing at 800 m. Shares, formulas, and the fair-gap rule while moving are in [Moving Beam Gates](#moving-beam-gates) ([#19](https://github.com/anhndse05746/Sky-dash/issues/19)).
+
 Spacing (center to center), linear in distance, frozen after 2000 m:
 
 ```
@@ -457,7 +513,7 @@ Results panel shows: distance, coins, best, and the New best! line when earned. 
 | Coins | Instanced (one draw call) |
 | Origins | Rebase every 1000 m so transforms stay precise |
 
-Greybox can be untextured meshes and a handful of materials (one per hazard color + coin + tunnel). Stay inside the draw-call cap before adding art, not after. CC0 audio as short ogg/opus, not wav. Credit CC0 authors in a credits file when assets land (M3); do not add that file in the docs-only pass unless assets are in the same change — they are not part of v0.1 docs.
+Greybox can be untextured meshes and a handful of materials (one per hazard color + coin + tunnel). Stay inside the draw-call cap before adding art, not after. The seven meshes added in [PR #9](https://github.com/anhndse05746/Sky-dash/pull/9) (`nova`, `conduit_chunk`, `beam_gate`, `spinner_rod`, `seeker_drone`, `coin`, `pull_field_pickup`) are original works made for Sky Dash, owned by the Sky Dash project / Duy Anh Nguyen. PR #9's `assets/CREDITS.md` marks each one `Original, made for Sky Dash — project-owned`, and that phrase is each GLB's `asset.copyright`. They are project-owned, not CC0. Any third-party asset, if one is ever used, must be CC0. Kenney, freesound, OpenGameArt, and the concept JPG are planned, not yet added. Audio, when added, is short ogg/opus, not wav.
 
 ---
 
@@ -496,7 +552,7 @@ Track work with these GitHub labels:
 | --- | --- |
 | `M1: greybox` | Fly/fall physics, chase camera, endless chunk track, collision + death, restart, distance score + best |
 | `M2: obstacles + coins` | Beam Gate, Spinner Rod, Seeker Drone, fair-gap rule, coin patterns, difficulty scheduler, coin HUD |
-| `M3: art + sound + power-up` | CC0 look and audio, Pull Field, title and results presentation |
+| `M3: art + sound + power-up` | Project-owned original art ([PR #9](https://github.com/anhndse05746/Sky-dash/pull/9)); any third-party asset must be CC0. Pull Field, title and results presentation |
 | `M4: polish + perf` | Budgets in §14 met, pooling/instancing audited, floating-origin soak, shake, death timing, restart under 1 s |
 | `later` | Anything in §19 or §20 |
 
@@ -591,6 +647,18 @@ Change these here and in code together. Derived rows are marked and should not g
 | `weightBeamAfter600` | 0.40 | | After the forced Seeker at 600 m |
 | `weightSpinnerAfter600` | 0.35 | | |
 | `weightSeekerAfter600` | 0.25 | | |
+| `beamMotion.slideStart` | 300 | m | First slide is a lone, hand-tuned gate at 300 m with A = 0.5 m, f = 0.25 Hz, and a coin line tracing the safe path |
+| `beamMotion.slideA` | 0.5 → 1.5 | m | `0.5 + 1.0·t_s` over 300–1800 m. `t_s = clamp((d − 300)/1500, 0, 1)` |
+| `beamMotion.slideF` | 0.25 → 0.5 | Hz | `0.25 + 0.25·t_s` over 300–1800 m |
+| `beamMotion.swingStart` | 800 | m | First swing is a lone gate at 800 m |
+| `beamMotion.thetaMax` | 20 → 45 | deg | `20 + 25·t_w` over 800–2300 m. `t_w = clamp((d − 800)/1500, 0, 1)` |
+| `beamMotion.swingF` | 0.3 → 0.5 | Hz | `0.3 + 0.2·t_w` over 800–2300 m |
+| `beamMotion.movingShare` | 0 → 0.60 | | Up to 60%. Ramp 300–1500 m. `0.6·clamp((d − 300)/1200, 0, 1)`. 0% before 300 m |
+| `beamMotion.swingShare` | 0 → 0.40 | | Up to 40% of moving gates. `0.4·t_w`. 0% before 800 m |
+| `beamMotion.spacingMul` | 1.2 | × | Next hazard after a moving gate gets 1.2× `spacing(d)` |
+| `beamMotion.fairSamples` | 16 | count | Samples per period |
+| `beamMotion.fairGap` | 2.5 | m | Minimum free span at every sample. Same 2.5 m as `fairGap` |
+| `beamMotion.gapCenterSpeed` | 6 | m/s | Gap center speed at its peak |
 | `freezeFrame` | 80 | ms | |
 | `tumbleTime` | 1 | s | |
 | `restartBudget` | 1 | s | Results → in control |
@@ -610,7 +678,7 @@ Append a row after every playtest that changes feel or confirms a number. Source
 
 | Date | Change | Source | Fun | Notes |
 | --- | --- | --- | --- | --- |
-| | | | | |
+| 2026-12-06 | Moving Beam Gates | owner | same | Duy Anh playtested the greybox and found it "quite smooth". He asked for lasers that move and get harder over time. Response: [#19](https://github.com/anhndse05746/Sky-dash/issues/19). |
 
 ---
 
