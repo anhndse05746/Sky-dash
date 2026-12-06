@@ -2,7 +2,6 @@ import './style.css';
 import {
   AmbientLight,
   BoxGeometry,
-  Color,
   DirectionalLight,
   Mesh,
   MeshStandardMaterial,
@@ -30,7 +29,7 @@ const renderer = new WebGLRenderer({
   alpha: false,
   powerPreference: 'high-performance',
 });
-renderer.setClearColor(new Color('#8ec5ff'), 1);
+renderer.setClearColor('#8ec5ff', 1);
 
 const scene = new Scene();
 const camera = new PerspectiveCamera(50, 1, 0.1, 100);
@@ -73,6 +72,8 @@ function resize(): void {
   camera.updateProjectionMatrix();
 }
 
+// Browser zoom fires `resize`. This catches a DPR change that does not, such as
+// moving the window between monitors.
 function watchPixelRatio(): void {
   const media = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
   media.addEventListener(

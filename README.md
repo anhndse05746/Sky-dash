@@ -45,6 +45,6 @@ The app is served from `/Sky-dash/` so the production build matches GitHub Pages
 
 ## Deploy
 
-[`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) builds `main` and publishes `dist/` with `actions/configure-pages`, `actions/upload-pages-artifact`, and `actions/deploy-pages`. No secrets.
+[`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) typechecks `main`, builds it, checks the JS gzip budget, and publishes `dist/` with `actions/configure-pages`, `actions/upload-pages-artifact`, and `actions/deploy-pages`. No secrets. Pages write access is limited to the deploy job.
 
 Before the first deploy, set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. The site is then at https://anhndse05746.github.io/Sky-dash/.
