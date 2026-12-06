@@ -40,7 +40,7 @@ scene.background = new Color(SKY);
 scene.fog = new Fog(SKY, FOG_NEAR, FOG_FAR);
 
 const camera = new PerspectiveCamera(
-  tuning.cameraFov,
+  tuning.fov,
   1,
   tuning.cameraNear,
   tuning.cameraFar,
@@ -93,7 +93,7 @@ watchPixelRatio();
 
 let last = performance.now();
 renderer.setAnimationLoop((now) => {
-  const frameDt = Math.min((now - last) / 1000, tuning.maxFrameDt);
+  const frameDt = Math.max(0, (now - last) / 1000);
   last = now;
   game.tick(frameDt);
   renderer.render(scene, camera);

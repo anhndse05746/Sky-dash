@@ -14,7 +14,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "bundle-size": "node scripts/bundle-size.mjs"
+    "bundle-size": "node scripts/bundle-size.mjs",
+    "test": "node --experimental-strip-types --import ./scripts/register-ts.mjs --test src/physics.test.ts"
   },
   "dependencies": {
     "three": "^0.187.0"

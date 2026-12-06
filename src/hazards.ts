@@ -1,5 +1,4 @@
 import {
-  BoxGeometry,
   DynamicDrawUsage,
   InstancedMesh,
   MeshStandardMaterial,
@@ -7,7 +6,10 @@ import {
 } from 'three';
 import { tuning } from './config/tuning';
 import { verticalCapsuleHitsAabb } from './collision';
-import { setScaledBox } from './instances';
+import { setScaledBox, unitBox } from './instances';
+
+const INACTIVE_Y = -40;
+const INACTIVE_SCALE = 0.01;
 
 type Hazard = {
   active: boolean;
@@ -38,7 +40,7 @@ function barCenterY(random: () => number): number {
 
 export function createHazards(scene: Scene) {
   const mesh = new InstancedMesh(
-    new BoxGeometry(1, 1, 1),
+    unitBox,
     new MeshStandardMaterial({
       color: '#ff3344',
       roughness: 0.48,
@@ -70,7 +72,16 @@ export function createHazards(scene: Scene) {
   function writeOne(index: number): void {
     const hazard = pool[index];
     if (!hazard.active) {
-      setScaledBox(mesh, index, 0, -40, 0, 0.01, 0.01, 0.01);
+      setScaledBox(
+        mesh,
+        index,
+        0,
+        INACTIVE_Y,
+        0,
+        INACTIVE_SCALE,
+        INACTIVE_SCALE,
+        INACTIVE_SCALE,
+      );
       return;
     }
     setScaledBox(
@@ -132,7 +143,7 @@ export function createHazards(scene: Scene) {
       writeAll();
     },
     update(playerZ: number, horizon: number): void {
-      const behind = playerZ + tuning.cameraOffsetZ - tuning.chunkLength;
+      const behind = playerZ + tuning.camOffsetZ - tuning.chunkLength;
       let recycled = false;
       for (let i = 0; i < pool.length; i++) {
         const hazard = pool[i];
@@ -159,7 +170,7 @@ export function createHazards(scene: Scene) {
     },
     /** Bar center z when the capsule overlaps that bar's hitbox, otherwise null. */
     hits(x: number, y: number, z: number): number | null {
-      const scale = tuning.hazardHitboxScale;
+      const scale = tuning.hitboxScale;
       const hx = tuning.barWidth * scale * 0.5;
       const hy = tuning.barHeight * scale * 0.5;
       const hz = tuning.barDepth * scale * 0.5;

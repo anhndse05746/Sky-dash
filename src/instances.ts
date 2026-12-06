@@ -1,4 +1,6 @@
-import { Matrix4, type InstancedMesh } from 'three';
+import { BoxGeometry, Matrix4, type InstancedMesh } from 'three';
+
+export const unitBox = new BoxGeometry(1, 1, 1);
 
 const matrix = new Matrix4();
 
