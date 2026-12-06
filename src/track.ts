@@ -4,10 +4,19 @@ import {
   DynamicDrawUsage,
   InstancedMesh,
   MeshStandardMaterial,
+  type Material,
   type Scene,
 } from 'three';
+import { assets } from './config/assets';
 import { tuning } from './config/tuning';
 import { setScaledBox } from './instances';
+import {
+  litMaterial,
+  loadBaked,
+  makeInstances,
+  neonMaterial,
+  warnGreybox,
+} from './models';
 
 const CHUNK_COUNT = tuning.chunksBehind + 1 + tuning.chunksAhead;
 const STRIPES_PER_CHUNK = Math.floor(tuning.chunkLength / tuning.stripeSpacing);
@@ -37,6 +46,16 @@ function makeMesh(
   return mesh;
 }
 
+function disposeMaterial(material: Material | Material[]): void {
+  if (Array.isArray(material)) {
+    for (const item of material) {
+      item.dispose();
+    }
+    return;
+  }
+  material.dispose();
+}
+
 export function createTrack(scene: Scene) {
   const box = new BoxGeometry(1, 1, 1);
   const floors = makeMesh(box, laneMaterial('#5c6770'), CHUNK_COUNT);
@@ -59,13 +78,35 @@ export function createTrack(scene: Scene) {
     CHUNK_COUNT * POSTS_PER_CHUNK,
   );
 
+  const grey = [floors, ceilings, walls, stripes, posts];
   scene.add(floors, ceilings, walls, stripes, posts);
 
+  let artLit: InstancedMesh | null = null;
+  let artNeon: InstancedMesh | null = null;
   let baseIndex = -tuning.chunksBehind;
   let shift = 0;
   let dirty = true;
 
+  function writeArt(): void {
+    if (!artLit || !artNeon) {
+      return;
+    }
+    const scale = assets.chunk.scale;
+    const y = tuning.floorY + assets.chunk.offsetY;
+    for (let i = 0; i < CHUNK_COUNT; i++) {
+      const origin = (baseIndex + i) * tuning.chunkLength - shift;
+      setScaledBox(artLit, i, 0, y, origin, scale, scale, scale);
+      setScaledBox(artNeon, i, 0, y, origin, scale, scale, scale);
+    }
+    artLit.instanceMatrix.needsUpdate = true;
+    artNeon.instanceMatrix.needsUpdate = true;
+  }
+
   function writeAll(): void {
+    if (artLit && artNeon) {
+      writeArt();
+      return;
+    }
     const length = tuning.chunkLength + SLAB_OVERLAP;
     const half = tuning.tunnelWidth * 0.5;
     const outer = tuning.tunnelWidth + tuning.wallThickness * 2;
@@ -188,6 +229,23 @@ export function createTrack(scene: Scene) {
     }
     posts.instanceMatrix.needsUpdate = true;
   }
+
+  void loadBaked(assets.chunk.file, 0, null)
+    .then((baked) => {
+      artLit = makeInstances(baked.lit, litMaterial, CHUNK_COUNT);
+      artNeon = makeInstances(baked.neon, neonMaterial, CHUNK_COUNT);
+      writeAll();
+      scene.add(artLit, artNeon);
+      const geometry = grey[0].geometry;
+      for (const mesh of grey) {
+        scene.remove(mesh);
+        disposeMaterial(mesh.material);
+      }
+      geometry.dispose();
+    })
+    .catch((error: unknown) => {
+      warnGreybox('conduit_chunk', error);
+    });
 
   return {
     /** Place the pool around the player. Rewrites matrices only when the window moves. */

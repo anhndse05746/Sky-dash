@@ -1,9 +1,9 @@
 import './style.css';
 import {
-  AmbientLight,
   Color,
   DirectionalLight,
   Fog,
+  HemisphereLight,
   PerspectiveCamera,
   Scene,
   WebGLRenderer,
@@ -13,9 +13,9 @@ import { FpsMeter } from './fps';
 import { createGame } from './game';
 
 const MAX_PIXEL_RATIO = 2;
-const SKY = '#8ec5ff';
-const FOG_NEAR = 90;
-const FOG_FAR = 165;
+const VOID = '#070a12';
+const FOG_NEAR = 45;
+const FOG_FAR = 130;
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view');
 if (!canvas) {
@@ -33,11 +33,11 @@ const renderer = new WebGLRenderer({
   alpha: false,
   powerPreference: 'high-performance',
 });
-renderer.setClearColor(SKY, 1);
+renderer.setClearColor(VOID, 1);
 
 const scene = new Scene();
-scene.background = new Color(SKY);
-scene.fog = new Fog(SKY, FOG_NEAR, FOG_FAR);
+scene.background = new Color(VOID);
+scene.fog = new Fog(VOID, FOG_NEAR, FOG_FAR);
 
 const camera = new PerspectiveCamera(
   tuning.cameraFov,
@@ -46,15 +46,16 @@ const camera = new PerspectiveCamera(
   tuning.cameraFar,
 );
 
-const ambient = new AmbientLight('#ffffff', 0.62);
-scene.add(ambient);
+// Flat vertex colours. No shadows. Matches assets/STYLE.md §3.
+const hemi = new HemisphereLight(0xa9bbe8, 0x2a3350, 2.6);
+scene.add(hemi);
 
-const key = new DirectionalLight('#fff6e0', 1.85);
-key.position.set(6, 12, 4);
+const key = new DirectionalLight(0xffffff, 2.6);
+key.position.set(-2, 6, -4);
 scene.add(key);
 
-const fill = new DirectionalLight('#b7d4ff', 0.7);
-fill.position.set(-6, 4, -3);
+const fill = new DirectionalLight(0x9ecbff, 0.45);
+fill.position.set(0, 3, 6);
 scene.add(fill);
 
 const game = createGame(scene, camera);
@@ -97,5 +98,5 @@ renderer.setAnimationLoop((now) => {
   last = now;
   game.tick(frameDt);
   renderer.render(scene, camera);
-  fps.frame(now);
+  fps.frame(now, renderer.info.render.calls);
 });
