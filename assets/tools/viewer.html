@@ -1,0 +1,203 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #0a0d16;
+        font-family: ui-monospace, Menlo, monospace;
+        color: #cfe3ff;
+      }
+      canvas {
+        position: absolute;
+        left: 0;
+        top: 0;
+        z-index: 1;
+      }
+      .lab {
+        position: absolute;
+        z-index: 2;
+        font-size: 13px;
+        line-height: 1.35;
+        text-shadow: 0 1px 2px #000;
+        white-space: pre;
+      }
+      .lab b {
+        color: #fff;
+        font-size: 15px;
+      }
+      .tile {
+        position: absolute;
+        border: 1px solid #1d2742;
+        box-sizing: border-box;
+        background: linear-gradient(#10172a, #070a12);
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/node_modules/three/build/three.module.js",
+          "three/addons/": "/node_modules/three/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <script type="module">
+      import * as THREE from 'three';
+      import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+      import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+      const cfg = window.__cfg;
+      const W = cfg.width,
+        H = cfg.height;
+      const renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        preserveDrawingBuffer: true,
+      });
+      renderer.setPixelRatio(1);
+      renderer.setSize(W, H);
+      renderer.setScissorTest(true);
+      renderer.setClearColor(0x000000, 0);
+      document.body.appendChild(renderer.domElement);
+      const loader = new GLTFLoader();
+      loader.setMeshoptDecoder(MeshoptDecoder);
+      const cache = {};
+      const load = (f) =>
+        (cache[f] ??= new Promise((res, rej) =>
+          loader.load('/' + f, res, undefined, rej),
+        ));
+      function lights(scene) {
+        scene.add(new THREE.HemisphereLight(0xa9bbe8, 0x2a3350, 2.6));
+        const d = new THREE.DirectionalLight(0xffffff, 2.6);
+        d.position.set(-2, 6, -4);
+        scene.add(d);
+        const d2 = new THREE.DirectionalLight(0x6fa0ff, 0.8);
+        d2.position.set(3, 2, 5);
+        scene.add(d2);
+      }
+      const tiles = [];
+      for (const t of cfg.tiles) {
+        const div = document.createElement('div');
+        div.className = 'tile';
+        Object.assign(div.style, {
+          left: t.x + 'px',
+          top: t.y + 'px',
+          width: t.w + 'px',
+          height: t.h + 'px',
+        });
+        document.body.appendChild(div);
+        const lab = document.createElement('div');
+        lab.className = 'lab';
+        lab.style.left = t.x + 10 + 'px';
+        lab.style.top = t.y + 8 + 'px';
+        lab.innerHTML = t.label || '';
+        document.body.appendChild(lab);
+      }
+      let ok = true;
+      for (const t of cfg.tiles) {
+        const scene = new THREE.Scene();
+        lights(scene);
+        const cam = new THREE.PerspectiveCamera(
+          t.fov || 35,
+          t.w / t.h,
+          0.05,
+          400,
+        );
+        cam.position.set(...t.cam);
+        cam.lookAt(...t.look);
+        if (t.fog) {
+          scene.fog = new THREE.Fog(0x070a12, t.fog[0], t.fog[1]);
+        }
+        let mixers = [];
+        for (const o of t.objs) {
+          const g = await load(o.file);
+          const root = g.scene.clone(true);
+          // clone skinned properly
+          const { clone } = await import('three/addons/utils/SkeletonUtils.js');
+          const r = clone(g.scene);
+          r.position.set(...(o.pos || [0, 0, 0]));
+          if (o.rot) r.rotation.set(...o.rot.map((d) => (d * Math.PI) / 180));
+          if (o.scale) r.scale.setScalar(o.scale);
+          scene.add(r);
+          if (o.anim) {
+            const m = new THREE.AnimationMixer(r);
+            const clip = THREE.AnimationClip.findByName(g.animations, o.anim);
+            m.clipAction(clip).play();
+            m.setTime(o.time || 0);
+          }
+          if (o.morph) {
+            r.traverse((n) => {
+              if (n.isMesh && n.morphTargetInfluences)
+                n.morphTargetInfluences[0] = o.morph;
+            });
+          }
+          if (o.nodeScale) {
+            r.traverse((n) => {
+              if (n.name === o.nodeScale.name) n.scale.set(...o.nodeScale.s);
+            });
+          }
+          if (o.nodePos) {
+            r.traverse((n) => {
+              if (n.name === o.nodePos.name) n.position.set(...o.nodePos.p);
+            });
+          }
+          if (o.spin) {
+            r.traverse((n) => {
+              if (n.name === o.spin.name)
+                n.rotation.z = (o.spin.deg * Math.PI) / 180;
+            });
+          }
+          if (o.rep) {
+            for (let i = 1; i < o.rep.n; i++) {
+              const c = clone(g.scene);
+              c.position.set(...(o.pos || [0, 0, 0]));
+              c.position.z += i * o.rep.dz;
+              scene.add(c);
+            }
+          }
+          for (const e of o.extra || []) {
+            const g2 = await load(e.file);
+            for (const p of e.pos) {
+              const c = clone(g2.scene);
+              c.position.set(...p);
+              if (e.rot)
+                c.rotation.set(...e.rot.map((d) => (d * Math.PI) / 180));
+              if (e.morph !== undefined)
+                c.traverse((n) => {
+                  if (n.isMesh && n.morphTargetInfluences)
+                    n.morphTargetInfluences[0] = e.morph;
+                });
+              if (e.anim) {
+                const m = new THREE.AnimationMixer(c);
+                m.clipAction(
+                  THREE.AnimationClip.findByName(g2.animations, e.anim),
+                ).play();
+                m.setTime(e.time || 0);
+              }
+              scene.add(c);
+            }
+          }
+        }
+        const y = H - t.y - t.h;
+        renderer.setViewport(t.x, y, t.w, t.h);
+        renderer.setScissor(t.x, y, t.w, t.h);
+        renderer.render(scene, cam);
+        {
+          const bb = new THREE.Box3().setFromObject(scene);
+          console.log(
+            'bbox',
+            JSON.stringify(bb.min),
+            JSON.stringify(bb.max),
+            renderer.info.render.calls,
+            renderer.info.render.triangles,
+            renderer.getContext().isContextLost(),
+          );
+        }
+      }
+      window.__done = true;
+    </script>
+  </body>
+</html>
