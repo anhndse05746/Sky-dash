@@ -1,0 +1,30 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #071018;
+}
+
+#view {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#fps {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  z-index: 1;
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: 4px;
+  font:
+    600 13px/1.2 ui-monospace,
+    monospace;
+  color: #f4f7fb;
+  background: rgb(7 16 24 / 55%);
+  pointer-events: none;
+  user-select: none;
+}
