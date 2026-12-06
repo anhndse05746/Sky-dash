@@ -163,12 +163,13 @@ Third-person chase, behind and slightly above Nova, looking down the tunnel.
 
 | | Value |
 | --- | --- |
-| Offset from Nova | (x 0, y +2.5, z −7) |
+| Offset from Nova | (x 0, y +2.5, z **−10**) |
 | Look-at | 6 m ahead of Nova, at Nova's Y: `(0, novaY, novaZ + 6)` |
 | FOV | 60° vertical |
 | Y smoothing | Exponential, rate **8/s**, in the **render** step (frame dt, interpolated Nova Y) |
 | Y clamp | **[2.5, 5.5]** after smoothing |
 | Shake | Death only |
+| Readability | Floor y = 0 and ceiling y = 8 stay inside the frustum **at Nova's Z** |
 
 ```
 targetY = novaY + 2.5
@@ -176,7 +177,9 @@ cameraY += (targetY - cameraY) * (1 - exp(-8 * frameDt))
 cameraY  = clamp(cameraY, 2.5, 5.5)
 ```
 
-Clamp reason: vertical FOV 60° (`tan 30° ≈ 0.577`). At 10 m in front of the camera, the visible half-height is ~5.8 m, so a camera Y inside [2.5, 5.5] still shows floor y = 0 and ceiling y = 8. The whole corridor stays readable as Nova rides the floor or the ceiling.
+The guarantee is at Nova, not on a plane ahead of her. FOV is 60° (`tan 30° ≈ 0.577`), so half-height at distance D is `0.577 × D`.
+
+A camera **7 m** back has half-height ≈ **4.04 m** at Nova's Z. Camera Y = 5.5 (the top of this clamp, where the ceiling follow pins) then sees only about y ∈ [1.46, 9.54]. The floor is gone. Follow and a full corridor cannot both be true at z = −7, so the chase sits **10 m** back. Half-height at Nova is ≈ **5.77 m**, and both surfaces stay in frame for every camera Y in **[2.23, 5.77]**. The clamp [2.5, 5.5] sits inside that band with ≈ **0.27 m** of margin, which covers the 0.15 m death shake. Floor follow is not pinned: Nova on the floor (center 0.8) asks for camera Y = 3.3, and 3.3 is inside the clamp.
 
 Shake (death only): one impulse at the impact frame. Amplitude **0.15 m**, duration **120 ms**, exponential decay. Applied after the chase solve. No gameplay effect. No shake on coin, power-up, or pause.
 
@@ -190,7 +193,7 @@ Shake (death only): one impulse at the impact frame. Amplitude **0.15 m**, durat
 | --- | --- |
 | Chunk length | 30 m along Z |
 | Kept ahead of Nova | 6 chunks (**180 m**) |
-| Behind | 1 chunk (the camera sits 7 m back, so it falls into the previous chunk when Nova is near a chunk start) |
+| Behind | 1 chunk (the camera sits 10 m back, so it falls into the previous chunk when Nova is near a chunk start) |
 | Pool | **8** chunks, allocated up front |
 
 - Recycle any chunk whose max Z is behind the camera (margin **5 m**) by moving it to the front and regenerating contents for the new absolute chunk index.
@@ -214,16 +217,21 @@ Any overlap with a hazard hitbox kills. Coins and the Pull Field do not.
 
 ### Beam Gate
 
-Static energy bar between two emitters, in the XY plane at a single Z (visual thickness **0.5 m** along Z).
+Static energy bar between two emitters, in the XY plane at a single Z.
+
+Visual mesh: a box. Length **3–6 m** along the bar. **Square cross-section 0.5 × 0.5 m** (`barCrossSection`). That one number is both the in-plane thickness (how tall a horizontal bar is, how wide a vertical one is) and the depth along Z. Spinner Rods use the same cross-section.
+
+Hitbox: the same box scaled by **0.8** about its center. Length becomes 0.8 × visual length. Cross-section becomes **0.4 × 0.4 m**. The fair-gap test uses the hitbox.
 
 | | Value |
 | --- | --- |
-| Orientations | Horizontal (along X), vertical (along Y), or diagonal (±45°) |
-| Length | 3–6 m |
+| Orientations | Horizontal (along X), vertical (along Y), or diagonal (±45° in XY) |
+| Length | 3–6 m visual |
+| Cross-section | 0.5 m visual square; 0.4 m hitbox square |
 | Must | Cross the centerline x = 0, or it can never hit Nova |
-| Fair gap | The largest open Y interval inside y ∈ [0, 8] is **≥ 2.5 m** |
+| Fair gap | Largest open Y interval in y ∈ [0, 8] at x = 0 is **≥ 2.5 m** |
 
-Reject and reroll placements that fail the gap. A 6 m vertical bar only passes if it sits high or low enough to leave a 2.5 m slot (it may run into the floor or ceiling). Nova's capsule is 1.6 m tall, so a 2.5 m gap leaves 0.9 m of slack.
+Open Y is any point in that span the hitbox rectangle does **not** cover. Reject and reroll failures. A horizontal bar blocks only its 0.4 m of hitbox thickness. A vertical bar blocks 0.8 × its visual length. A 6 m vertical bar therefore blocks 4.8 m and only passes if it sits high or low enough to leave a 2.5 m slot (it may run past the floor or the ceiling). A centered 6 m bar leaves two 1.6 m gaps and is rejected. Nova's capsule is 1.6 m tall, so a 2.5 m gap leaves 0.9 m of slack.
 
 ### Spinner Rod
 
@@ -241,7 +249,9 @@ Rotating energy bar. Timing obstacle. The Beam Gate fair-gap rule does **not** a
 omega = 60 + 60 * clamp((v - 8) / 12, 0, 1)    // deg/s
 ```
 
-Horizontal pose blocks a thin band around y = 4 (easy over/under). Vertical pose blocks about y ∈ [2, 6], leaving ~2 m at the floor and the ceiling. The capsule fits; the skill is arriving during the open pose.
+Same visual cross-section as a Beam Gate: **0.5 × 0.5 m**, hitbox **0.4 × 0.4 m**, length scaled by 0.8 about the pivot (hitbox length **3.2 m**).
+
+Horizontal pose blocks Y **[3.8, 4.2]** (the hitbox thickness). Easy over or under. Vertical pose blocks Y **[2.4, 5.6]**. Residual gaps are **2.4 m** at the floor and the ceiling. The 1.6 m capsule fits; the skill is arriving on the open pose. In the vertical pose the cross-section lies along X and does not add to the Y block.
 
 ### Seeker Drone
 
@@ -274,26 +284,76 @@ A Seeker is always its own group. Do not place one on the same Z as a gate or ro
 
 Patterns of **8–30** coins. **1 coin = +1** coin count for the run. Coins are not banked and are not written to storage in the prototype.
 
+**30 is a cap, not a size every gap must hold.** A 30-coin line at 1.5 m spacing is 43.5 m long and only fits in the wide tutorial gaps. Later gaps get fewer coins. Group spacing falls through 15 m at about **1538 m** and reaches 12 m at 2000 m. The fitter below still places a pattern in those gaps.
+
 | | Value |
 | --- | --- |
 | Visual radius | 0.35 m |
 | Pickup radius | 0.6 m (larger than the mesh; not the hazard 80% rule) |
-| Spacing along the pattern | 1.5 m |
-| Center Y | Inside [0.5, 7.5] |
+| Preferred spacing | 1.5 m (`coinSpacing`) |
+| Minimum spacing | 1.0 m (`coinSpacingMin`). Above the 0.7 m visual diameter. |
+| Center Y | **[1.0, 7.0]** (`coinYMin`, `coinYMax`) |
 | Center X | 0 |
+| Clearance | ≥ 1 m outside every hazard hitbox AABB |
 
-Patterns (all in the YZ plane):
+Center Y stops at 1.0 and 7.0 so a 0.6 m pickup radius stays inside the corridor. A center at 0.5 would reach y = −0.1.
 
-| Pattern | Shape |
+### Fitting a gap
+
+Place hazards for a stretch first, then one pattern in each gap between two edges that already exist. A hazard edge contributes its hitbox half-extent on Z plus `coinClearance`. The run start (z = 0) is an edge with no hitbox and no clearance, so the tutorial gaps are **0→55**, **55→120**, and **120→150**. Do not fill the open tail past the last hazard; the next one is not known yet.
+
+```
+pad(edge)    = edge.isHazard ? edge.hitHalfZ + coinClearance : 0
+usable0      = left.z  + pad(left)
+usable1      = right.z - pad(right)
+usable       = usable1 - usable0
+
+nFit = floor(usable / coinSpacing) + 1
+if nFit >= coinCountMin:
+    n = random integer in [coinCountMin, min(coinCountMax, nFit)]
+    spacingUsed = coinSpacing
+else if usable >= (coinCountMin - 1) * coinSpacingMin:
+    n = coinCountMin
+    spacingUsed = usable / (coinCountMin - 1)   # in [coinSpacingMin, coinSpacing)
+else:
+    skip    # unreachable at default hazard sizes and the 12 m floor
+```
+
+Worked floor, two Seekers (the thickest pair; hit radius 0.4):
+
+`usable = 12 − 0.8 − 2 × 1 = 9.2 m` → **8 coins at 1.31 m**.
+
+Two bars (hit cross-section 0.4 m, so 0.2 m half-extent each):
+
+`usable = 12 − 0.4 − 2 = 9.6 m` → **8 coins at 1.37 m**.
+
+Preferred 1.5 m spacing still fits 8 coins while `usable ≥ 10.5 m`. For two bars that is a center spacing of 12.9 m, which is **d ≈ 1862 m** (`25 − 13d/2000 = 12.9`). Past that, count stays 8 and spacing compresses. It does not go to zero.
+
+Center the span in the usable interval. Coin `i` of a line, arc, or wave (`i = 0 … n−1`):
+
+```
+span   = (n - 1) * spacingUsed
+zStart = usable0 + (usable - span) / 2
+t      = i / (n - 1)
+z      = zStart + t * span
+```
+
+When the compressor runs, `span == usable` and `zStart == usable0`.
+
+### Shapes
+
+All four sit in the YZ plane (x = 0). Amplitudes are in §17.
+
+| Pattern | Geometry |
 | --- | --- |
-| Line | Constant Y, along Z |
-| Arc | Semicircle in YZ |
-| Wave | Sine in Y along Z |
-| Block | 2–4 rows, grid in YZ |
+| Line | `y = y0`. `y0` uniform in **[1.0, 7.0]**. |
+| Arc | One arch, not a circle of diameter = span (that leaves the corridor). `y(t) = yBase + arcSign * arcAmplitude * sin(π t)` with `arcAmplitude = 2.0`. `arcSign` is ±1, seeded. Sign **+1**: `yBase` uniform in **[1.0, 5.0]**. Sign **−1**: `yBase` uniform in **[3.0, 7.0]**. Endpoints sit on `yBase`; the crown is 2 m off it. |
+| Wave | `y = y0 + waveAmplitude * sin(2π * (z − zStart) / waveWavelength)`. `waveAmplitude = 1.5`, `waveWavelength = 12`. `y0` uniform in **[2.5, 5.5]**, so the wave stays inside [1.0, 7.0]. |
+| Block | `rows` uniform in **[2, 4]**. `cols = ceil(n / rows)`. Row pitch `blockRowSpacing = 1.2` m. Column pitch `spacingUsed`. `yBottom` uniform in **[1.0, 7.0 − (rows−1)×1.2]** (a 4-row block is 3.6 m tall, so `yBottom` ∈ [1.0, 3.4]). Fill row-major and drop leftover cells so the count is exactly `n`. Z span is `(cols−1)×spacingUsed`, which is at most the line span the fitter already allowed. Center that shorter span the same way. |
 
-- One pattern in a gap between hazard groups when the open gap is **≥ 15 m**. Otherwise skip that gap.
-- Every coin center stays **≥ 1 m** outside every hazard hitbox. Never hide a pattern inside a kill zone.
-- Render with one **instanced** mesh. Collecting a coin swaps it with the last live instance (or scales it to zero) — no allocate, no extra draw call.
+Every coin center stays ≥ 1 m outside every hazard hitbox. The usable interval is that rule on Z; Y formulas above keep centers inside [1.0, 7.0]. Never put a pattern inside a kill zone.
+
+Render with one **instanced** mesh. Collecting a coin swaps it with the last live instance (or scales it to zero) — no allocate, no extra draw call.
 
 ---
 
@@ -323,7 +383,7 @@ Content unlocks by absolute distance. Group spacing is a separate ramp.
 | Distance | What spawns | Group spacing |
 | --- | --- | --- |
 | 0–150 m | Tutorial. Coins + **exactly 2 Beam Gates** (about **55 m** and **120 m**, different orientations, obvious gaps). No Spinner, no Seeker. | Hand-placed. Scheduler off. |
-| 150–600 m | Beam Gates and Spinner Rods. First group at 150 m is a **lone Spinner**. After that, seeded 50/50. | Formula below (~24 m down to ~21 m) |
+| 150–600 m | Beam Gates and Spinner Rods. First group at 150 m is a **lone Spinner** (not rolled). After that, seeded **`weightBeamPre600` 0.50 / `weightSpinnerPre600` 0.50** (§17). | Formula below (~24 m down to ~21 m) |
 | 600 m+ | All three. First group at or after 600 m is a **lone Seeker**. Then seeded weights: Beam 40%, Spinner 35%, Seeker 25%. | Formula below, down to 12 m |
 | 2000 m+ | Same mix as 600 m+. | Holds at **12 m** |
 
@@ -345,7 +405,7 @@ spacing(d) = 25 - 13 * min(d, 2000) / 2000     // meters
 | 2000 | 12.0 | Floor |
 | >2000 | 12.0 | Holds |
 
-Scheduler starts at d = 150 and then steps by `spacing` evaluated at the group's own d. Tutorial gates are not scheduler groups.
+Scheduler starts at d = 150 and then steps by `spacing` evaluated at the group's own d. Tutorial gates are not scheduler groups. Coin patterns keep spawning at the 12 m floor; §9 fits count and spacing to the usable gap instead of skipping it.
 
 If new players die well under 45 s, loosen early spacing or move the second tutorial gate — do not touch thrust or gravity first. If they routinely pass 90 s, bring Seeker weight up before touching movement. Log which lever you pulled.
 
@@ -469,7 +529,7 @@ Change these here and in code together. Derived rows are marked and should not g
 | `capsuleHeight` | 1.6 | m | Tip to tip. Center span [0.8, 7.2] |
 | `camOffsetX` | 0 | m | |
 | `camOffsetY` | 2.5 | m | |
-| `camOffsetZ` | -7 | m | |
+| `camOffsetZ` | -10 | m | Was −7. −7 cannot show y = 0 and y = 8 at Nova while Y follows her. See §6 |
 | `camLookAhead` | 6 | m | |
 | `camYSmooth` | 8 | 1/s | |
 | `camYMin` | 2.5 | m | |
@@ -484,7 +544,7 @@ Change these here and in code together. Derived rows are marked and should not g
 | `recycleMargin` | 5 | m | Behind camera |
 | `beamLengthMin` | 3 | m | |
 | `beamLengthMax` | 6 | m | |
-| `beamThickness` | 0.5 | m | Visual, along Z |
+| `barCrossSection` | 0.5 | m | Visual square for Beam Gate and Spinner Rod. In-plane thickness and Z depth. Hitbox cross-section is derived: 0.4 m |
 | `fairGap` | 2.5 | m | Beam Gate hitbox gap |
 | `spinnerLength` | 4 | m | Tip to tip |
 | `spinnerPivotY` | 4 | m | |
@@ -502,7 +562,15 @@ Change these here and in code together. Derived rows are marked and should not g
 | `coinPickupRadius` | 0.6 | m | |
 | `coinSpacing` | 1.5 | m | |
 | `coinClearance` | 1 | m | From hazard hitboxes |
-| `coinGapMin` | 15 | m | Min open gap to spawn a pattern |
+| `coinSpacingMin` | 1.0 | m | Used when 8 coins do not fit at 1.5 m. Coins do not stop |
+| `coinYMin` | 1.0 | m | Pickup stays above the floor |
+| `coinYMax` | 7.0 | m | Pickup stays below the ceiling |
+| `arcAmplitude` | 2.0 | m | Crown offset of an arc |
+| `waveAmplitude` | 1.5 | m | |
+| `waveWavelength` | 12 | m | |
+| `blockRowsMin` | 2 | count | |
+| `blockRowsMax` | 4 | count | |
+| `blockRowSpacing` | 1.2 | m | Y pitch of a block |
 | `pullDuration` | 8 | s | |
 | `pullRadius` | 5 | m | |
 | `pullSpeed` | 20 | m/s | |
@@ -518,7 +586,9 @@ Change these here and in code together. Derived rows are marked and should not g
 | `spacingStart` | 25 | m | At d = 0, formula |
 | `spacingEnd` | 12 | m | At and after 2000 m |
 | `spacingEndDistance` | 2000 | m | |
-| `weightBeamAfter600` | 0.40 | | |
+| `weightBeamPre600` | 0.50 | | After the forced Spinner at 150 m, until 600 m |
+| `weightSpinnerPre600` | 0.50 | | |
+| `weightBeamAfter600` | 0.40 | | After the forced Seeker at 600 m |
 | `weightSpinnerAfter600` | 0.35 | | |
 | `weightSeekerAfter600` | 0.25 | | |
 | `freezeFrame` | 80 | ms | |
