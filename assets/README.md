@@ -4,7 +4,7 @@ Art batch for milestone `M3: art + sound + power-up`. The game loads the meshopt
 
 - [`STYLE.md`](STYLE.md) — locked flat-shaded low-poly style (direction A), palette, budgets, pivots
 - [`CREDITS.md`](CREDITS.md) — project-owned meshes and tool licences
-- [`models/`](models/) — shipping GLBs (meshopt + quantised, 103.0 KB total)
+- [`models/`](models/) — shipping GLBs (meshopt + quantised, 104.0 KB total)
 - [`previews/`](previews/) — `p0-sheet.png`, `p0-nova-anims.png`, `p0-scene.png`, `p0-stats.md`
 - [`tools/`](tools/) — procedural generators. `node_modules/` and `raw/` are not committed
 

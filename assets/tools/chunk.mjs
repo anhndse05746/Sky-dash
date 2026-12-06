@@ -370,19 +370,24 @@ export function chunkDoc() {
   const { lit, neon, crateCount } = conduitChunk();
   const root = ctx.doc.createNode('conduit_chunk');
   ctx.scene.addChild(root);
-  root.setMesh(
-    ctx.doc
-      .createMesh('conduit_chunk_mesh')
-      .addPrimitive(prim(ctx, lit, ctx.lit))
-      .addPrimitive(prim(ctx, neon, ctx.neon)),
+  // Quantize decode translation/scale stays on "shell". Place the identity root.
+  root.addChild(
+    ctx.doc.createNode('shell').setMesh(
+      ctx.doc
+        .createMesh('conduit_chunk_mesh')
+        .addPrimitive(prim(ctx, lit, ctx.lit))
+        .addPrimitive(prim(ctx, neon, ctx.neon)),
+    ),
   );
   root.setExtras({
     skydash: {
       asset: 'conduit_chunk',
+      root: 'identity',
+      move: 'gltf.scene or this identity root; never a scaled mesh child',
       pivot:
         'centre of floor at the NEAR end; extends z 0..30, x -4..4, y 0..8',
       tiling:
-        'place chunks at z = index*30; ribs every 5 m keep rhythm across joints',
+        'place chunks at z = index*30 on this identity root; ribs every 5 m keep rhythm across joints',
       crates: crateCount,
       drawCalls: 2,
     },

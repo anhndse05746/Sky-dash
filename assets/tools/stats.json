@@ -7,8 +7,8 @@
     "materials": "sd_lit+sd_neon",
     "anims": "run,fly,fall,idle,tumble",
     "skins": 1,
-    "kbShip": 45.1,
-    "kbRaw": 212.1,
+    "kbShip": 45.2,
+    "kbRaw": 212.2,
     "ext": "EXT_meshopt_compression,KHR_materials_unlit,KHR_mesh_quantization"
   },
   {
@@ -19,8 +19,8 @@
     "materials": "sd_lit+sd_neon",
     "anims": "",
     "skins": 0,
-    "kbShip": 25.5,
-    "kbRaw": 171,
+    "kbShip": 25.7,
+    "kbRaw": 171.2,
     "ext": "EXT_meshopt_compression,KHR_materials_unlit,KHR_mesh_quantization"
   },
   {
@@ -31,8 +31,8 @@
     "materials": "sd_lit+sd_neon",
     "anims": "",
     "skins": 0,
-    "kbShip": 9.1,
-    "kbRaw": 39.3,
+    "kbShip": 9.3,
+    "kbRaw": 39.4,
     "ext": "EXT_meshopt_compression,KHR_materials_unlit,KHR_mesh_quantization"
   },
   {
@@ -43,8 +43,8 @@
     "materials": "sd_lit+sd_neon",
     "anims": "",
     "skins": 0,
-    "kbShip": 5.1,
-    "kbRaw": 13.4,
+    "kbShip": 5.2,
+    "kbRaw": 13.5,
     "ext": "EXT_meshopt_compression,KHR_materials_unlit,KHR_mesh_quantization"
   },
   {
@@ -55,8 +55,8 @@
     "materials": "sd_lit+sd_neon",
     "anims": "",
     "skins": 0,
-    "kbShip": 7.6,
-    "kbRaw": 24.1,
+    "kbShip": 7.7,
+    "kbRaw": 24.2,
     "ext": "EXT_meshopt_compression,KHR_materials_unlit,KHR_mesh_quantization"
   },
   {
@@ -67,8 +67,8 @@
     "materials": "sd_neon",
     "anims": "",
     "skins": 0,
-    "kbShip": 3.4,
-    "kbRaw": 6.9,
+    "kbShip": 3.6,
+    "kbRaw": 7.1,
     "ext": "EXT_meshopt_compression,KHR_materials_unlit,KHR_mesh_quantization"
   },
   {
@@ -79,8 +79,8 @@
     "materials": "sd_neon",
     "anims": "spin",
     "skins": 0,
-    "kbShip": 7.2,
-    "kbRaw": 16.9,
+    "kbShip": 7.3,
+    "kbRaw": 17,
     "ext": "EXT_meshopt_compression,KHR_materials_unlit,KHR_mesh_quantization"
   }
 ]

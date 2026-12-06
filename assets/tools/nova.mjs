@@ -491,14 +491,18 @@ function animTracks() {
 export function buildNova() {
   const ctx = newDoc('nova');
   const { doc, scene, lit, neon } = ctx;
-  const { nodes, skin } = makeSkeleton(ctx, J, scene);
+  // One identity root for the whole asset. Skeleton joint "root" stays a child.
+  const holder = doc.createNode('nova');
+  scene.addChild(holder);
+  const { nodes, skin } = makeSkeleton(ctx, J, holder);
   const { lit: mLit, neon: mNeon } = buildNovaMeshes();
   const mesh = doc
     .createMesh('nova_mesh')
     .addPrimitive(prim(ctx, mLit, lit, { skinned: true }))
     .addPrimitive(prim(ctx, mNeon, neon, { skinned: true }));
-  const body = doc.createNode('nova_body').setMesh(mesh).setSkin(skin);
-  scene.addChild(body);
+  // Skinned mesh stays a scene root (validator NODE_SKINNED_MESH_NON_ROOT).
+  // No quantize transform is baked onto Nova, so this node is the identity root.
+  holder.setMesh(mesh).setSkin(skin);
   const anims = animTracks();
   const names = J.map((j) => j.name);
   for (const [name, [dur, fps, loop, fn]] of Object.entries(anims)) {
@@ -526,9 +530,11 @@ export function buildNova() {
     }
     addAnim(ctx, name, nodes, dur, fps, tracks, { loop });
   }
-  scene.setExtras({
+  holder.setExtras({
     skydash: {
       asset: 'nova',
+      root: 'identity',
+      move: 'gltf.scene or this identity root; never a scaled mesh child',
       pivot: 'capsule centre (soles y=-0.8, head top ~+0.77, hair tips ~+0.88)',
       facing: '+Z',
       animations: Object.keys(anims),

@@ -38,7 +38,14 @@ function single(name, parts, extras) {
     (p.parent ? nodes[p.parent] : root).addChild(n);
     nodes[p.name] = n;
   }
-  root.setExtras({ skydash: { asset: name, ...extras } });
+  root.setExtras({
+    skydash: {
+      asset: name,
+      root: 'identity',
+      move: 'gltf.scene or this identity root; never a scaled mesh child',
+      ...extras,
+    },
+  });
   return { ctx, root, nodes };
 }
 import { THREE } from './lib.mjs';
@@ -106,17 +113,24 @@ function coin() {
   const ctx = newDoc('coin');
   const root = ctx.doc.createNode('coin');
   ctx.scene.addChild(root);
-  root.setMesh(
-    ctx.doc.createMesh('coin_mesh').addPrimitive(prim(ctx, m, ctx.neon)),
+  // Mesh lives on a child so quantize's decode scale stays off the named root.
+  root.addChild(
+    ctx.doc
+      .createNode('disc')
+      .setMesh(
+        ctx.doc.createMesh('coin_mesh').addPrimitive(prim(ctx, m, ctx.neon)),
+      ),
   );
   root.setExtras({
     skydash: {
       asset: 'coin',
+      root: 'identity',
+      move: 'gltf.scene or this identity root; never a scaled mesh child',
       pivot: 'centre of disc',
       radius: 0.35,
       thickness: 0.12,
       face: '+/-Z',
-      note: 'Single neon (unlit) primitive: ideal for one InstancedMesh. Spin about Y in code.',
+      note: 'Single neon (unlit) primitive on child "disc": ideal for one InstancedMesh. Spin the identity root about Y in code.',
     },
   });
   return ctx.doc;
@@ -255,24 +269,30 @@ function beamGate() {
   const morph = (x, y, z) => [Math.sign(x) * 1, 0, 0];
   morph.targetName = 'length';
   const ctx = newDoc('beam_gate');
-  const root = ctx.doc.createNode('beam_gate').setMesh(
-    ctx.doc
-      .createMesh('beam_gate_mesh')
-      .addPrimitive(prim(ctx, litAll.jitter(0.03, 3), ctx.lit, { morph }))
-      .addPrimitive(prim(ctx, neonAll, ctx.neon, { morph }))
-      .setWeights([0])
-      .setExtras({ targetNames: ['length'] }),
-  );
+  const root = ctx.doc.createNode('beam_gate');
   ctx.scene.addChild(root);
+  // Quantize decode scale stays on "bar". Rotate/translate the identity root.
+  root.addChild(
+    ctx.doc.createNode('bar').setMesh(
+      ctx.doc
+        .createMesh('beam_gate_mesh')
+        .addPrimitive(prim(ctx, litAll.jitter(0.03, 3), ctx.lit, { morph }))
+        .addPrimitive(prim(ctx, neonAll, ctx.neon, { morph }))
+        .setWeights([0])
+        .setExtras({ targetNames: ['length'] }),
+    ),
+  );
   root.setExtras({
     skydash: {
       asset: 'beam_gate',
+      root: 'identity',
+      move: 'gltf.scene or this identity root; never a scaled mesh child',
       pivot: 'centre of bar; bar along X',
       defaultLength: 4,
       length:
-        'mesh.morphTargetInfluences[0] = w ; L = 4 + 2w  (w=-0.5 -> 3 m, 1 -> 6 m); morph name "length"',
+        'child "bar" mesh.morphTargetInfluences[0] = w ; L = 4 + 2w  (w=-0.5 -> 3 m, 1 -> 6 m); morph name "length"',
       usage:
-        'Rotate node about Z for vertical (90) / diagonal (+-45). Visual bar section 0.5 m; hitbox is 0.8x (in code). Bar is the 0.5 m magenta box; emitters sit beyond its ends.',
+        'Rotate the identity root about Z for vertical (90) / diagonal (+-45). Visual bar section 0.5 m; hitbox is 0.8x (in code). Bar is the 0.5 m magenta box; emitters sit beyond its ends.',
     },
   });
   return ctx.doc;

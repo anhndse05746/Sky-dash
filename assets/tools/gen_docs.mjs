@@ -11,13 +11,17 @@ const budget = {
   pull_field_pickup: 300,
 };
 const piv = {
-  nova: 'capsule centre (soles y=-0.8, head ≈ +0.8; hair tips ≈ +0.88)',
-  conduit_chunk: 'centre of floor at NEAR end; spans z 0..30, x -4..4, y 0..8',
-  beam_gate: 'centre of bar; bar along X; morph "length"',
-  spinner_rod: 'centre of bar = spin axis (rotate about Z)',
-  seeker_drone: 'centre of body; faces -Z (eye toward Nova/camera)',
-  coin: 'centre of disc; faces ±Z; spin about Y',
-  pull_field_pickup: 'centre of pickup; clip "spin"',
+  nova: 'identity root "nova"; capsule centre (soles y=-0.8, head ≈ +0.8; hair tips ≈ +0.88)',
+  conduit_chunk:
+    'identity root; quantize on child "shell"; floor centre at NEAR end; z 0..30',
+  beam_gate:
+    'identity root; quantize + morph "length" on child "bar"; bar along X',
+  spinner_rod: 'identity root; spin about Z; quantize on child "spinner"',
+  seeker_drone:
+    'identity root; faces -Z (eye toward Nova/camera); quantize on child "drone"',
+  coin: 'identity root; quantize on child "disc"; faces ±Z; spin root about Y',
+  pull_field_pickup:
+    'identity root; clip "spin"; quantize on magnet/halo children',
 };
 const total = st.reduce((a, r) => a + r.kbShip, 0).toFixed(1);
 const tbl = [
@@ -31,7 +35,7 @@ const tbl = [
 ].join('\n');
 fs.writeFileSync(
   '../previews/p0-stats.md',
-  `# P0 asset stats\n\nGenerated from the shipped GLBs (\`assets/models/\`) by \`assets/tools/stats.mjs\`. Tris = indexed triangles in the file; draw calls = mesh primitives × node instances (one instance each). Uncompressed KB is the debug copy \`optimize.mjs\` writes to gitignored \`assets/glb-uncompressed/\` (not committed).\n\n${tbl}\n\nPreview: \`p0-sheet.png\` (contact sheet), \`p0-nova-anims.png\` (Nova poses), \`p0-scene.png\` (chase-camera mock).\n`,
+  `# P0 asset stats\n\nGenerated from the shipped GLBs (\`assets/models/\`) by \`assets/tools/stats.mjs\`. Tris = indexed triangles in the file; draw calls = mesh primitives × node instances (one instance each). Uncompressed KB is the debug copy \`optimize.mjs\` writes to gitignored \`assets/glb-uncompressed/\` (not committed).\n\nEvery asset has one identity root node (the scene's only child) and \`extras.skydash\` on that node, not on the scene. Meshopt decode scale/translation is on a mesh child. Move \`gltf.scene\` or the identity root; never the scaled child.\n\n${tbl}\n\nPreview: \`p0-sheet.png\` (contact sheet), \`p0-nova-anims.png\` (Nova poses), \`p0-scene.png\` (chase-camera mock).\n`,
 );
 const sw = (k) => `| ${k} | \`${P[k]}\` |`;
 const rows = (keys) => keys.map(sw).join('\n');
@@ -117,18 +121,19 @@ Rules for new assets: reuse the two materials; ≤ 2 primitives per asset (one l
 - **1 unit = 1 m. +Y up. Track runs along +Z. Assets face +Z** (glTF front) — **exception: \`seeker_drone\` faces −Z** because it always flies toward Nova/camera, so the game needs no rotation.
 - +X is Nova's left. Joint suffix \`_L\` = +X, \`_R\` = −X.
 - Files: \`snake_case.glb\`. Nodes/meshes: \`snake_case\`. Materials: \`sd_lit\`, \`sd_neon\`. Animation clips: lowercase verbs (\`run\`, \`fly\`, \`fall\`, \`idle\`, \`tumble\`, \`spin\`).
-- Each root node/scene carries \`extras.skydash\` (pivot, usage, clip names) — read it before wiring.
+- \`extras.skydash\` is on the identity root node of every asset (the scene's only child). It is not on the scene. Read that node's \`userData.skydash\`.
+- The named root is identity (no translation, rotation, or scale). Meshopt's decode scale/translation sits on a mesh child (\`shell\`, \`bar\`, \`disc\`, and the spinner/drone/pickup mesh nodes). Move \`gltf.scene\` or the identity root. Never write position, rotation, or scale on the scaled child. Nova has no quantize transform: the identity root \`nova\` is also the skinned mesh, and it parents the skeleton joint \`root\`.
 - GLB only, meshopt-compressed + quantised (\`EXT_meshopt_compression\`, \`KHR_mesh_quantization\`, \`KHR_materials_unlit\`). The loader needs \`GLTFLoader.setMeshoptDecoder(MeshoptDecoder)\` (tiny, ships with three). Shipping files are \`assets/models/*.glb\`. Debug copies (welded, not meshopt-compressed) are not committed; from \`assets/tools\`, \`node optimize.mjs\` writes them to \`assets/glb-uncompressed/\` (gitignored).
 
 | Asset | Pivot / orientation |
 | --- | --- |
-| \`nova.glb\` | Origin = capsule centre, so the game can place it at \`y = capsule centre\` with no offset (grounded centre y=0.8). Soles at −0.8, head top ≈ +0.8 (hair spikes ≈ +0.88). Body width ±0.34, pack/flames reach z≈−0.44 (visual only; hitbox is the 0.4 m capsule). |
-| \`conduit_chunk.glb\` | Origin at floor centre, **near** end. Occupies z 0..30. Place chunk *n* at z = n·30. Ribs every 5 m so the rhythm continues across joints. Surfaces face inward (single-sided: view from inside only). |
-| \`beam_gate.glb\` | Origin at bar centre, bar along X, emitters beyond the bar ends. Length via morph target \`length\` (\`mesh.morphTargetInfluences[0] = w\`, **L = 4 + 2w**, w = −0.5 → 3 m, 1 → 6 m). Rotate the node about Z for vertical (90°) / diagonal (±45°). Bar section 0.5 × 0.5 m = GDD \`barCrossSection\`. |
-| \`spinner_rod.glb\` | Origin = bar centre = spin axis. 4.0 m tip to tip, 0.5 m section. Rotate about Z in code (hub radius 0.34 m, kept close to the 0.4 m hitbox cross-section so nothing visual sticks out far past what kills). |
-| \`seeker_drone.glb\` | Origin = body centre. Visual radius ≤ 0.5 m (wing tips at ±0.5). Eye/front toward −Z. |
-| \`coin.glb\` | Origin = disc centre, radius 0.35 m, thickness 0.12 m, one **neon** primitive → ideal for a single \`InstancedMesh\`. Spin about Y in code. |
-| \`pull_field_pickup.glb\` | Origin = centre. Magnet ≈ 0.7 m + halo ring r 0.58 m (inside the 1.0 m pickup radius). Clip \`spin\` (2.4 s loop). |
+| \`nova.glb\` | Identity root \`nova\` is the skinned mesh (no quantize scale) and parents the skeleton. Place it at \`y = capsule centre\` (grounded centre y=0.8). Soles at −0.8, head top ≈ +0.8 (hair spikes ≈ +0.88). Body width ±0.34, pack/flames reach z≈−0.44 (visual only; hitbox is the 0.4 m capsule). |
+| \`conduit_chunk.glb\` | Identity root. Origin at floor centre, **near** end. Occupies z 0..30. Place the root at z = n·30. Quantize translation/scale is on child \`shell\`. Ribs every 5 m so the rhythm continues across joints. Surfaces face inward (single-sided: view from inside only). |
+| \`beam_gate.glb\` | Identity root. Origin at bar centre, bar along X, emitters beyond the bar ends. Length via morph target \`length\` on child \`bar\` (\`mesh.morphTargetInfluences[0] = w\`, **L = 4 + 2w**, w = −0.5 → 3 m, 1 → 6 m). Rotate the identity root about Z for vertical (90°) / diagonal (±45°). Bar section 0.5 × 0.5 m = GDD \`barCrossSection\`. |
+| \`spinner_rod.glb\` | Identity root. Origin = bar centre = spin axis. 4.0 m tip to tip, 0.5 m section. Rotate the root about Z in code (hub radius 0.34 m, kept close to the 0.4 m hitbox cross-section so nothing visual sticks out far past what kills). Quantize scale is on child \`spinner\`. |
+| \`seeker_drone.glb\` | Identity root. Origin = body centre. Visual radius ≤ 0.5 m (wing tips at ±0.5). Eye/front toward −Z. Quantize scale is on child \`drone\`. |
+| \`coin.glb\` | Identity root. Origin = disc centre, radius 0.35 m, thickness 0.12 m, one **neon** primitive on child \`disc\` → ideal for a single \`InstancedMesh\` of the root. Spin the root about Y in code. Quantize scale is on \`disc\`. |
+| \`pull_field_pickup.glb\` | Identity root. Origin = centre. Magnet ≈ 0.7 m + halo ring r 0.58 m (inside the 1.0 m pickup radius). Clip \`spin\` (2.4 s loop) on the root. Quantize scale is on the mesh children. |
 
 ### Nova rig
 Joints (14): \`root, hips, torso, head, arm_L, forearm_L, arm_R, forearm_R, thigh_L, shin_L, thigh_R, shin_R, flame_L, flame_R\`. One skinned mesh (2 primitives: lit + neon), rigid 1-joint weights, so it costs 2 draw calls. Clips (30 fps): \`run\` 0.6 s loop · \`fly\` 0.8 s loop (leaning dash, flames flicker) · \`fall\` 1.0 s loop (arms up, flames off) · \`idle\` 1.6 s loop (title hover) · \`tumble\` 1.0 s **one-shot** (death: forward flip then lies flat; the game drives root position/slide). Suggested mapping: grounded = \`run\`, thrust held = \`fly\`, released/airborne = \`fall\`, title = \`idle\`, death = \`tumble\`. Cross-fade ~0.1 s.
