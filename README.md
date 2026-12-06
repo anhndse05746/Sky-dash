@@ -1,6 +1,6 @@
 # Sky Dash
 
-Third-person endless runner for the web, in the vein of Jetpack Joyride. This repository is the foundation only: a Vite + TypeScript + Three.js page that fills the window with a lit spinning cube and a small FPS counter. Gameplay is not in this tree yet.
+Third-person endless runner for the web, in the vein of Jetpack Joyride. The page is a playable greybox: hold to fly, release to fall, dodge the red bars, then restart. Vite, strict TypeScript, and Three.js. A small FPS counter stays in the corner.
 
 Live site: https://anhndse05746.github.io/Sky-dash/
 
@@ -14,6 +14,8 @@ npm run dev
 ```
 
 Dev server: http://localhost:5173/Sky-dash/
+
+Hold the left mouse button, Space, or a touch to rise. Release to fall. The run starts on that first hold. Esc or P pauses. After a crash, Space, click, or R restarts. Gameplay numbers live in `src/config/tuning.ts`.
 
 ```bash
 npm run build

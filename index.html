@@ -12,9 +12,25 @@
   <body>
     <canvas
       id="view"
-      aria-label="Sky Dash prototype: a lit cube spinning on an empty scene"
+      aria-label="Sky Dash. Hold to fly through the tunnel."
     ></canvas>
     <div id="fps" aria-hidden="true">-- FPS</div>
+    <div id="overlay">
+      <div id="title" class="panel">
+        <p class="kicker">Sky Dash</p>
+        <p class="hint">Hold to fly</p>
+        <p class="sub">Mouse, Space, or touch</p>
+      </div>
+      <div id="results" class="panel" hidden>
+        <p class="kicker">Crashed</p>
+        <p id="distance" class="hint">0 m</p>
+        <p class="sub">Space, click, or R to restart</p>
+      </div>
+      <div id="paused" class="panel" hidden>
+        <p class="hint">Paused</p>
+        <p class="sub">Esc or P to resume</p>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
