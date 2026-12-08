@@ -4,6 +4,7 @@ import { tuning } from './config/tuning';
 import { createHazards } from './hazards';
 import { consumeEdges, input } from './input';
 import { createPlayer, drawPlayer, stepPlayerVertical } from './player';
+import { parseRunSeed, spacing } from './scheduler';
 import { createTrack } from './track';
 
 type Phase = 'title' | 'running' | 'dead';
@@ -27,6 +28,7 @@ export function createGame(scene: Scene, camera: PerspectiveCamera) {
   const resultsEl = required<HTMLElement>('#results');
   const pausedEl = required<HTMLElement>('#paused');
   const distanceEl = required<HTMLElement>('#distance');
+  const devEl = required<HTMLElement>('#dev');
 
   let phase: Phase = 'title';
   let paused = false;
@@ -35,7 +37,14 @@ export function createGame(scene: Scene, camera: PerspectiveCamera) {
   let speed = tuning.startSpeed;
   let distance = 0;
   let origin = 0;
-  let runSeed = 1;
+  let devOn = false;
+  let shownD = Number.NaN;
+  let shownV = Number.NaN;
+  let shownG = Number.NaN;
+  const runSeed = parseRunSeed(
+    new URLSearchParams(window.location.search).get('seed'),
+    Math.random(),
+  );
 
   function syncUi(): void {
     const view: Shown = paused && phase === 'running' ? 'paused' : phase;
@@ -48,8 +57,30 @@ export function createGame(scene: Scene, camera: PerspectiveCamera) {
     pausedEl.hidden = view !== 'paused';
   }
 
+  function refreshDev(force: boolean): void {
+    if (!devOn) {
+      return;
+    }
+    const shownDistance = Math.floor(distance);
+    const shownSpeed = Math.round(speed * 10);
+    const shownSpacing = Math.round(spacing(distance) * 100);
+    if (
+      !force &&
+      shownDistance === shownD &&
+      shownSpeed === shownV &&
+      shownSpacing === shownG
+    ) {
+      return;
+    }
+    shownD = shownDistance;
+    shownV = shownSpeed;
+    shownG = shownSpacing;
+    const speedText = (shownSpeed / 10).toFixed(1);
+    const spacingText = (shownSpacing / 100).toFixed(2);
+    devEl.textContent = `d ${shownDistance} m\nv ${speedText} m/s\nspacing ${spacingText} m\nseed ${runSeed}`;
+  }
+
   function reset(): void {
-    runSeed = (runSeed + 1) | 0;
     player.y = player.yMin;
     player.z = 0;
     player.prevY = player.y;
@@ -127,6 +158,13 @@ export function createGame(scene: Scene, camera: PerspectiveCamera) {
       if (input.toggleHitboxes) {
         hazards.toggleHitboxes();
       }
+      if (input.toggleDev) {
+        devOn = !devOn;
+        devEl.hidden = !devOn;
+        if (devOn) {
+          refreshDev(true);
+        }
+      }
       if (phase === 'dead' && input.restart) {
         reset();
       }
@@ -171,6 +209,7 @@ export function createGame(scene: Scene, camera: PerspectiveCamera) {
       );
       hazards.draw(alpha);
       chase.update(drawY, drawZ, frameDt);
+      refreshDev(false);
       syncUi();
       consumeEdges();
     },

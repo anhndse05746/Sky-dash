@@ -14,6 +14,7 @@ import {
   createBeamGate,
   driveBeamGate,
   placeBeamGate,
+  planBeamAt,
   planChunkBeams,
   type BeamGate,
   type BeamPlanConfig,
@@ -23,6 +24,21 @@ import {
 import { verticalCapsuleHitsOrientedBox } from './collision';
 import { tuning } from './config/tuning';
 import { setOrientedBox } from './instances';
+import {
+  createScheduleCursor,
+  createScheduledGroup,
+  hazardStream,
+  readRegistry,
+  registerHazard,
+  resetScheduleCursor,
+  STREAM_POSE,
+  takeGroups,
+  type ScheduledGroup,
+} from './scheduler';
+
+// Beam Gate is the only mesh so far. Spinner and Seeker stay unregistered
+// until those hazards exist; the scheduler then skips their lone spawns.
+registerHazard('beam');
 
 const CHUNK_COUNT = tuning.chunksBehind + 1 + tuning.chunksAhead;
 const POOL = CHUNK_COUNT * tuning.gatesPerChunk;
@@ -81,6 +97,21 @@ export function createHazards(scene: Scene) {
   if (tuning.tutorialGateAAngle === tuning.tutorialGateBAngle) {
     throw new Error('tutorial gates need different orientations');
   }
+  if (tuning.spinnerUnlock < tuning.tutorialEnd) {
+    throw new Error('scheduler starts inside the tutorial');
+  }
+  if (
+    tuning.tutorialGateA >= tuning.spinnerUnlock ||
+    tuning.tutorialGateB >= tuning.spinnerUnlock
+  ) {
+    throw new Error('tutorial gates must end before the scheduler');
+  }
+  if (tuning.chunksAhead * tuning.chunkLength < tuning.minSpawnAhead) {
+    throw new Error('chunk window is inside the spawn lead');
+  }
+  if (tuning.tutorialGateA < tuning.minSpawnAhead) {
+    throw new Error('first tutorial gate is inside the spawn lead');
+  }
 
   const visual = new MeshStandardMaterial({
     color: '#ff2ee6',
@@ -116,6 +147,11 @@ export function createHazards(scene: Scene) {
   for (let i = 0; i < tuning.gatesPerChunk; i++) {
     scratch.push({ x: 0, y: 0, z: 0, angle: 0, length: 0 });
   }
+  const schedule = createScheduleCursor();
+  const groups: ScheduledGroup[] = [];
+  for (let i = 0; i < tuning.gatesPerChunk; i++) {
+    groups.push(createScheduledGroup());
+  }
   const planConfig: BeamPlanConfig = {
     chunkLength: tuning.chunkLength,
     floorY: tuning.floorY,
@@ -125,7 +161,6 @@ export function createHazards(scene: Scene) {
     hitboxScale: tuning.hazardHitboxScale,
     crossSection: tuning.barCrossSection,
     fairGap: tuning.fairGap,
-    tutorialEnd: tuning.tutorialEnd,
     rollAttempts: tuning.beamRollAttempts,
     tutorialA: {
       z: tuning.tutorialGateA,
@@ -173,10 +208,35 @@ export function createHazards(scene: Scene) {
     return null;
   }
 
+  function spawnBeam(group: ScheduledGroup, chunkIndex: number): void {
+    const pose = scratch[0];
+    rng.s = hazardStream(runSeed, group.index, STREAM_POSE);
+    if (!planBeamAt(group.distance, rng, planConfig, pose)) {
+      return;
+    }
+    const gate = acquire();
+    if (!gate) {
+      return;
+    }
+    placeBeamGate(
+      gate,
+      chunkIndex,
+      pose.x,
+      pose.y,
+      pose.z - origin,
+      pose.angle,
+      pose.length,
+    );
+    applyBeamVariant(gate, rng, group.variant, group.phase);
+  }
+
   function fillChunk(chunkIndex: number): void {
+    const start = chunkIndex * tuning.chunkLength;
+    const end = start + tuning.chunkLength;
+    // New chunks sit `chunksAhead` in front of Nova, past minSpawnAhead.
     rng.s = chunkSeed(runSeed, chunkIndex);
-    const count = planChunkBeams(chunkIndex, rng, planConfig, scratch);
-    for (let i = 0; i < count; i++) {
+    const tutorials = planChunkBeams(chunkIndex, planConfig, scratch);
+    for (let i = 0; i < tutorials; i++) {
       const pose = scratch[i];
       const gate = acquire();
       if (!gate) {
@@ -191,8 +251,23 @@ export function createHazards(scene: Scene) {
         pose.angle,
         pose.length,
       );
-      // #19 picks slide/swing here. Phase is stored either way.
       applyBeamVariant(gate, rng);
+    }
+    const scheduled = takeGroups(
+      schedule,
+      start,
+      end,
+      runSeed,
+      readRegistry(),
+      groups,
+    );
+    for (let i = 0; i < scheduled; i++) {
+      const group = groups[i];
+      // Spinner and Seeker have no mesh yet. They are not registered, so
+      // takeGroups does not emit them. Add a branch when one registers.
+      if (group.kind === 'beam') {
+        spawnBeam(group, chunkIndex);
+      }
     }
   }
 
@@ -222,6 +297,7 @@ export function createHazards(scene: Scene) {
     reset(seed: number): void {
       runSeed = seed | 0 || 1;
       origin = 0;
+      resetScheduleCursor(schedule);
       windowDirty = true;
       moving = false;
       for (let i = 0; i < POOL; i++) {

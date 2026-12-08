@@ -1,9 +1,9 @@
 /**
  * Beam Gate pose math and the per-gate record.
  *
- * #10 spawns static gates. The fixed step still calls `driveBeamGate` so #19
- * can swap in slide/swing without a new pool, and #14 can keep calling
- * `planChunkBeams` + `applyBeamVariant` when it owns the schedule.
+ * #10 spawns static tutorial gates. #14 places later gates at scheduler
+ * distances via `planBeamAt` and still calls `applyBeamVariant`. #19 replaces
+ * `pickBeamVariant` to drive slide/swing through the same pool.
  */
 
 export const BEAM_HORIZONTAL = 0;
@@ -11,6 +11,11 @@ export const BEAM_VERTICAL = Math.PI / 2;
 export const BEAM_DIAGONAL = Math.PI / 4;
 
 export type BeamMotion = 'static' | 'slide' | 'swing';
+
+export type BeamVariant = {
+  motion: BeamMotion;
+  phase: number;
+};
 
 /** Rest pose plus the pose the fixed step drives. Meshes and hit tests read `x/y/z/angle`. */
 export type BeamGate = {
@@ -62,7 +67,6 @@ export type BeamPlanConfig = {
   hitboxScale: number;
   crossSection: number;
   fairGap: number;
-  tutorialEnd: number;
   rollAttempts: number;
   tutorialA: { z: number; y: number; angle: number; length: number };
   tutorialB: { z: number; y: number; angle: number; length: number };
@@ -276,12 +280,11 @@ export function rollBeamPose(
 }
 
 /**
- * Gates whose centers lie in this chunk. Absolute Z. Caller reseeds `rng`.
- * Tutorial chunks get only the hand-placed gate. Later chunks get one rolled gate.
+ * Hand-placed tutorial gates whose centers lie in this chunk. Absolute Z.
+ * The scheduler owns every group from `spinnerUnlock` upward.
  */
 export function planChunkBeams(
   chunkIndex: number,
-  rng: RngState,
   config: BeamPlanConfig,
   out: PlannedBeam[],
 ): number {
@@ -293,26 +296,24 @@ export function planChunkBeams(
   let count = 0;
   count = writeHandPlaced(config.tutorialA, start, end, out, count);
   count = writeHandPlaced(config.tutorialB, start, end, out, count);
-  if (count > 0 || start < config.tutorialEnd) {
-    return count;
-  }
+  return count;
+}
 
-  const first = Math.ceil(config.tutorialEnd / config.chunkLength);
-  const proc = chunkIndex - first;
-  let forced: 0 | 1 | 2 | null = null;
-  if (proc === 0) {
-    forced = 0;
-  } else if (proc === 1) {
-    forced = 1;
-  } else if (proc === 2) {
-    forced = 2;
-  }
-  // One shared sampler so a chunk fill does not allocate inside the fixed step.
+/**
+ * One rolled gate centered at absolute `z`. Illegal poses are discarded.
+ * `rng` is the pose stream for that group, not the kind roll.
+ */
+export function planBeamAt(
+  z: number,
+  rng: RngState,
+  config: BeamPlanConfig,
+  out: PlannedBeam,
+): boolean {
   boundRng = rng;
   if (
     !rollBeamPose(
       boundNext,
-      forced,
+      null,
       config.floorY,
       config.ceilingY,
       config.lengthMin,
@@ -324,17 +325,14 @@ export function planChunkBeams(
       rolledScratch,
     )
   ) {
-    return 0;
+    return false;
   }
-  const margin = 1;
-  const room = config.chunkLength - margin * 2;
-  const slot = out[0];
-  slot.x = rolledScratch.x;
-  slot.y = rolledScratch.y;
-  slot.z = start + margin + rngNext(rng) * room;
-  slot.angle = rolledScratch.angle;
-  slot.length = rolledScratch.length;
-  return 1;
+  out.x = rolledScratch.x;
+  out.y = rolledScratch.y;
+  out.z = z;
+  out.angle = rolledScratch.angle;
+  out.length = rolledScratch.length;
+  return true;
 }
 
 const rolledScratch: BeamRoll = { x: 0, y: 0, angle: 0, length: 0 };
@@ -363,10 +361,43 @@ function writeHandPlaced(
   return count + 1;
 }
 
-/** Spawn hook. #19 picks slide or swing here; #10 stays static and stores a phase. */
-export function applyBeamVariant(gate: BeamGate, rng: RngState): void {
-  gate.motion = 'static';
-  gate.phase = rngNext(rng) * Math.PI * 2;
+const variantScratch: BeamVariant = { motion: 'static', phase: 0 };
+
+/**
+ * #19 sets slide or swing from `distance` (absolute metres). Default is static.
+ * Phase comes from `rng` so neighbouring gates do not share one.
+ */
+export function pickBeamVariant(
+  distance: number,
+  rng: RngState,
+  out: BeamVariant,
+): void {
+  out.motion = 'static';
+  out.phase = rngNext(rng) * Math.PI * 2;
+  if (Number.isNaN(distance)) {
+    out.phase = 0;
+  }
+}
+
+/**
+ * Spawn hook. A scheduled group passes the motion and phase it already picked.
+ * Tutorial gates omit both and roll a static phase here.
+ */
+export function applyBeamVariant(
+  gate: BeamGate,
+  rng: RngState,
+  motion?: BeamMotion,
+  phase?: number,
+): void {
+  if (motion !== undefined && phase !== undefined) {
+    gate.motion = motion;
+    gate.phase = phase;
+    gate.time = 0;
+    return;
+  }
+  pickBeamVariant(gate.z0, rng, variantScratch);
+  gate.motion = variantScratch.motion;
+  gate.phase = variantScratch.phase;
   gate.time = 0;
 }
 
