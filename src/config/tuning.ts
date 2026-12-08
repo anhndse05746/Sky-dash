@@ -58,7 +58,6 @@ export const tuning = {
   beamRollAttempts: 16,
   // Room for #14 to drop more than one gate in a 30 m chunk.
   gatesPerChunk: 3,
-  tutorialEnd: 150,
   tutorialGateA: 55,
   tutorialGateALength: 5,
   tutorialGateAY: 4,
@@ -67,4 +66,19 @@ export const tuning = {
   tutorialGateBLength: 4.5,
   tutorialGateBY: 6.6,
   tutorialGateBAngle: Math.PI / 2,
+
+  // Difficulty curve (#14). The tutorial ends where the scheduler starts.
+  // spacing(d) = spacingStart - (spacingStart - spacingEnd) * min(d, spacingEndDistance) / spacingEndDistance
+  spinnerUnlock: 150,
+  seekerUnlock: 600,
+  spacingStart: 25,
+  spacingEnd: 12,
+  spacingEndDistance: 2000,
+  weightBeamPre600: 0.5,
+  weightSpinnerPre600: 0.5,
+  weightBeamAfter600: 0.4,
+  weightSpinnerAfter600: 0.35,
+  weightSeekerAfter600: 0.25,
+  // Subtracted from (center gap − barCrossSection) / speed. Seconds.
+  reachTimeMargin: 0.05,
 };

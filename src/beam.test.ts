@@ -12,6 +12,7 @@ import {
   driveBeamGate,
   largestOpenGap,
   placeBeamGate,
+  planBeamAt,
   planChunkBeams,
   rollBeamPose,
   type BeamPlanConfig,
@@ -40,7 +41,6 @@ function planConfig(): BeamPlanConfig {
     hitboxScale: tuning.hazardHitboxScale,
     crossSection: tuning.barCrossSection,
     fairGap: tuning.fairGap,
-    tutorialEnd: tuning.tutorialEnd,
     rollAttempts: tuning.beamRollAttempts,
     tutorialA: {
       z: tuning.tutorialGateA,
@@ -181,45 +181,23 @@ test('a centered 6 m vertical sample is dropped and the reroll is legal', () => 
   assert.equal(out.length, 6);
 });
 
-test('tutorial gates are the only hazards before 150 m, then all three orientations', () => {
+test('planChunkBeams places only the two tutorial gates', () => {
   const config = planConfig();
   const scratch: PlannedBeam[] = [
     { x: 0, y: 0, z: 0, angle: 0, length: 0 },
     { x: 0, y: 0, z: 0, angle: 0, length: 0 },
     { x: 0, y: 0, z: 0, angle: 0, length: 0 },
   ];
-  const rng: RngState = { s: 1 };
   let at55 = 0;
   let at120 = 0;
-  let horizontal = 0;
-  let vertical = 0;
-  let diagonal = 0;
-  for (let chunk = -1; chunk < 12; chunk++) {
-    rng.s = chunkSeed(1, chunk);
-    const count = planChunkBeams(chunk, rng, config, scratch);
+  for (let chunk = -1; chunk < 20; chunk++) {
+    const count = planChunkBeams(chunk, config, scratch);
     for (let i = 0; i < count; i++) {
       const pose = scratch[i];
-      const hitLength = pose.length * tuning.hazardHitboxScale;
-      const hitCross = tuning.barCrossSection * tuning.hazardHitboxScale;
-      assert.equal(
-        acceptBeamPose(
-          pose.x,
-          pose.y,
-          hitLength,
-          hitCross,
-          pose.angle,
-          tuning.floorY,
-          tuning.ceilingY,
-          tuning.fairGap,
-        ),
-        true,
-        `illegal gate in chunk ${chunk}`,
+      assert.ok(pose.z < tuning.spinnerUnlock);
+      assert.ok(
+        pose.z === tuning.tutorialGateA || pose.z === tuning.tutorialGateB,
       );
-      if (pose.z < tuning.tutorialEnd) {
-        assert.ok(
-          pose.z === tuning.tutorialGateA || pose.z === tuning.tutorialGateB,
-        );
-      }
       if (pose.z === tuning.tutorialGateA) {
         at55 += 1;
         assert.equal(pose.angle, BEAM_HORIZONTAL);
@@ -228,24 +206,53 @@ test('tutorial gates are the only hazards before 150 m, then all three orientati
         at120 += 1;
         assert.equal(pose.angle, BEAM_VERTICAL);
       }
-      if (pose.z >= tuning.tutorialEnd) {
-        if (pose.angle === BEAM_HORIZONTAL) {
-          horizontal += 1;
-        } else if (pose.angle === BEAM_VERTICAL) {
-          vertical += 1;
-        } else if (
-          pose.angle === BEAM_DIAGONAL ||
-          pose.angle === -BEAM_DIAGONAL
-        ) {
-          diagonal += 1;
-        } else {
-          assert.fail(`unexpected angle ${pose.angle}`);
-        }
-      }
+    }
+    if (chunk * tuning.chunkLength >= tuning.spinnerUnlock) {
+      assert.equal(count, 0);
     }
   }
   assert.equal(at55, 1);
   assert.equal(at120, 1);
+});
+
+test('planBeamAt rolls a legal pose in every orientation', () => {
+  const config = planConfig();
+  const out: PlannedBeam = { x: 0, y: 0, z: 0, angle: 0, length: 0 };
+  const rng: RngState = { s: 1 };
+  let horizontal = 0;
+  let vertical = 0;
+  let diagonal = 0;
+  for (let seed = 1; seed <= 80; seed++) {
+    rng.s = chunkSeed(seed, 3);
+    assert.equal(planBeamAt(180, rng, config, out), true);
+    assert.equal(out.z, 180);
+    assert.equal(out.x, 0);
+    const hitLength = out.length * tuning.hazardHitboxScale;
+    const hitCross = tuning.barCrossSection * tuning.hazardHitboxScale;
+    assert.equal(
+      acceptBeamPose(
+        out.x,
+        out.y,
+        hitLength,
+        hitCross,
+        out.angle,
+        tuning.floorY,
+        tuning.ceilingY,
+        tuning.fairGap,
+      ),
+      true,
+      `illegal pose for seed ${seed}`,
+    );
+    if (out.angle === BEAM_HORIZONTAL) {
+      horizontal += 1;
+    } else if (out.angle === BEAM_VERTICAL) {
+      vertical += 1;
+    } else if (out.angle === BEAM_DIAGONAL || out.angle === -BEAM_DIAGONAL) {
+      diagonal += 1;
+    } else {
+      assert.fail(`unexpected angle ${out.angle}`);
+    }
+  }
   assert.ok(horizontal > 0);
   assert.ok(vertical > 0);
   assert.ok(diagonal > 0);

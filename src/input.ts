@@ -7,6 +7,7 @@ export const input = {
   restart: false,
   pause: false,
   toggleHitboxes: false,
+  toggleDev: false,
 };
 
 const pointers = new Set<number>();
@@ -31,6 +32,8 @@ function onKeyDown(event: KeyboardEvent): void {
     input.pause = true;
   } else if (event.code === 'KeyH') {
     input.toggleHitboxes = true;
+  } else if (event.code === 'KeyO') {
+    input.toggleDev = true;
   }
 }
 
@@ -75,4 +78,5 @@ export function consumeEdges(): void {
   input.restart = false;
   input.pause = false;
   input.toggleHitboxes = false;
+  input.toggleDev = false;
 }
