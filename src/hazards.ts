@@ -14,7 +14,6 @@ import {
   createBeamGate,
   driveBeamGate,
   placeBeamGate,
-  planBeamAt,
   planChunkBeams,
   type BeamGate,
   type BeamPlanConfig,
@@ -33,7 +32,10 @@ import {
   resetScheduleCursor,
   STREAM_POSE,
   takeGroups,
+  validateScheduledGroup,
+  writePoseBand,
   type ScheduledGroup,
+  type YBand,
 } from './scheduler';
 
 // Beam Gate is the only mesh so far. Spinner and Seeker stay unregistered
@@ -97,20 +99,13 @@ export function createHazards(scene: Scene) {
   if (tuning.tutorialGateAAngle === tuning.tutorialGateBAngle) {
     throw new Error('tutorial gates need different orientations');
   }
-  if (tuning.spinnerUnlock < tuning.tutorialEnd) {
-    throw new Error('scheduler starts inside the tutorial');
+  if (!(tuning.spacingEnd > 0)) {
+    throw new Error('spacingEnd must be positive');
   }
   if (
-    tuning.tutorialGateA >= tuning.spinnerUnlock ||
-    tuning.tutorialGateB >= tuning.spinnerUnlock
+    Math.ceil(tuning.chunkLength / tuning.spacingEnd) > tuning.gatesPerChunk
   ) {
-    throw new Error('tutorial gates must end before the scheduler');
-  }
-  if (tuning.chunksAhead * tuning.chunkLength < tuning.minSpawnAhead) {
-    throw new Error('chunk window is inside the spawn lead');
-  }
-  if (tuning.tutorialGateA < tuning.minSpawnAhead) {
-    throw new Error('first tutorial gate is inside the spawn lead');
+    throw new Error('gatesPerChunk cannot hold the spacing floor');
   }
 
   const visual = new MeshStandardMaterial({
@@ -152,6 +147,10 @@ export function createHazards(scene: Scene) {
   for (let i = 0; i < tuning.gatesPerChunk; i++) {
     groups.push(createScheduledGroup());
   }
+  const prevBand: YBand = { y0: 0, y1: 0 };
+  const nextBand: YBand = { y0: 0, y1: 0 };
+  let prevZ = 0;
+  let hasPrev = false;
   const planConfig: BeamPlanConfig = {
     chunkLength: tuning.chunkLength,
     floorY: tuning.floorY,
@@ -208,12 +207,32 @@ export function createHazards(scene: Scene) {
     return null;
   }
 
+  function remember(
+    x: number,
+    y: number,
+    z: number,
+    angle: number,
+    length: number,
+  ): void {
+    if (!writePoseBand(x, y, angle, length, planConfig, prevBand)) {
+      return;
+    }
+    prevZ = z;
+    hasPrev = true;
+  }
+
   function spawnBeam(group: ScheduledGroup, chunkIndex: number): void {
     const pose = scratch[0];
     rng.s = hazardStream(runSeed, group.index, STREAM_POSE);
-    if (!planBeamAt(group.distance, rng, planConfig, pose)) {
-      return;
-    }
+    validateScheduledGroup(
+      group,
+      rng,
+      planConfig,
+      hasPrev ? prevBand : null,
+      prevZ,
+      pose,
+      nextBand,
+    );
     const gate = acquire();
     if (!gate) {
       return;
@@ -228,6 +247,10 @@ export function createHazards(scene: Scene) {
       pose.length,
     );
     applyBeamVariant(gate, rng, group.variant, group.phase);
+    prevBand.y0 = nextBand.y0;
+    prevBand.y1 = nextBand.y1;
+    prevZ = pose.z;
+    hasPrev = true;
   }
 
   function fillChunk(chunkIndex: number): void {
@@ -252,6 +275,7 @@ export function createHazards(scene: Scene) {
         pose.length,
       );
       applyBeamVariant(gate, rng);
+      remember(pose.x, pose.y, pose.z, pose.angle, pose.length);
     }
     const scheduled = takeGroups(
       schedule,
@@ -297,6 +321,7 @@ export function createHazards(scene: Scene) {
     reset(seed: number): void {
       runSeed = seed | 0 || 1;
       origin = 0;
+      hasPrev = false;
       resetScheduleCursor(schedule);
       windowDirty = true;
       moving = false;

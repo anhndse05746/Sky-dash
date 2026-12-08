@@ -1,18 +1,28 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { acceptBeamPose, type BeamPlanConfig, type RngState } from './beam.ts';
 import { tuning } from './config/tuning.ts';
 import {
+  bandsReachable,
   createScheduleCursor,
   createScheduledGroup,
+  hazardStream,
   parseRunSeed,
   planSchedule,
   readRegistry,
   registerHazard,
   rollKind,
   spacing,
+  speedAt,
+  STREAM_POSE,
   takeGroups,
+  validateScheduledGroup,
+  verticalTime,
+  writeCenterBand,
+  writePoseBand,
   type HazardRegistry,
   type ScheduledGroup,
+  type YBand,
 } from './scheduler.ts';
 
 const FULL: HazardRegistry = { beam: true, spinner: true, seeker: true };
@@ -66,6 +76,13 @@ test('spacing(d) follows the curve and floors at 12 m', () => {
   assert.equal(tuning.weightBeamAfter600, 0.4);
   assert.equal(tuning.weightSpinnerAfter600, 0.35);
   assert.equal(tuning.weightSeekerAfter600, 0.25);
+  assert.equal(tuning.reachTimeMargin, 0.05);
+  assert.equal(speedAt(0), tuning.startSpeed);
+  assert.equal(speedAt(1680), tuning.maxSpeed);
+  assert.equal(speedAt(2500), tuning.maxSpeed);
+  assert.ok(
+    Math.ceil(tuning.chunkLength / tuning.spacingEnd) <= tuning.gatesPerChunk,
+  );
   for (const distance of [0, 150, 600, 1000, 1680, 2000, 2500, -10]) {
     assert.ok(
       Math.abs(spacing(distance) - specSpacing(distance)) < 1e-12,
@@ -304,4 +321,148 @@ test('spinner and seeker stay unregistered until something registers them', () =
   assert.equal(readRegistry().beam, true);
   assert.equal(readRegistry().spinner, false);
   assert.equal(readRegistry().seeker, false);
+});
+
+test('tutorial gates end before the scheduler and spawn ahead of the camera', () => {
+  assert.ok(tuning.tutorialGateA < tuning.spinnerUnlock);
+  assert.ok(tuning.tutorialGateB < tuning.spinnerUnlock);
+  assert.ok(tuning.tutorialGateA >= tuning.minSpawnAhead);
+  assert.ok(tuning.chunksAhead * tuning.chunkLength >= tuning.minSpawnAhead);
+});
+
+test('a split pair at the spacing floor is not reachable from rest', () => {
+  const climb = verticalTime(2.98, true);
+  assert.ok(Math.abs(climb - 0.581111) < 1e-4);
+  const low: YBand = { y0: 0, y1: 0 };
+  const high: YBand = { y0: 0, y1: 0 };
+  assert.equal(writeCenterBand(0, 4.1, low), true);
+  assert.equal(writeCenterBand(5.48, 8, high), true);
+  assert.ok(Math.abs(low.y0 - 0.8) < 1e-9);
+  assert.ok(Math.abs(low.y1 - 3.3) < 1e-9);
+  assert.ok(Math.abs(high.y0 - 6.28) < 1e-6);
+  assert.ok(Math.abs(high.y1 - 7.2) < 1e-9);
+  assert.equal(bandsReachable(low, high, 2000, 2012, 2012), false);
+  assert.equal(bandsReachable(low, high, 0, 40, 200), true);
+});
+
+function beamConfig(): BeamPlanConfig {
+  return {
+    chunkLength: tuning.chunkLength,
+    floorY: tuning.floorY,
+    ceilingY: tuning.ceilingY,
+    lengthMin: tuning.beamLengthMin,
+    lengthMax: tuning.beamLengthMax,
+    hitboxScale: tuning.hazardHitboxScale,
+    crossSection: tuning.barCrossSection,
+    fairGap: tuning.fairGap,
+    rollAttempts: tuning.beamRollAttempts,
+    tutorialA: {
+      z: tuning.tutorialGateA,
+      y: tuning.tutorialGateAY,
+      angle: tuning.tutorialGateAAngle,
+      length: tuning.tutorialGateALength,
+    },
+    tutorialB: {
+      z: tuning.tutorialGateB,
+      y: tuning.tutorialGateBY,
+      angle: tuning.tutorialGateBAngle,
+      length: tuning.tutorialGateBLength,
+    },
+  };
+}
+
+test('200 seeds through 2520 m keep a 12 m floor and a reachable band', () => {
+  const config = beamConfig();
+  const chunks = 84;
+  const seeds = 200;
+  const slot: ScheduledGroup[] = [];
+  for (let i = 0; i < tuning.gatesPerChunk; i++) {
+    slot.push(createScheduledGroup());
+  }
+  const pose = { x: 0, y: 0, z: 0, angle: 0, length: 0 };
+  const rng: RngState = { s: 1 };
+  const prev: YBand = { y0: 0, y1: 0 };
+  const next: YBand = { y0: 0, y1: 0 };
+  const tutorialA: YBand = { y0: 0, y1: 0 };
+  assert.equal(
+    writePoseBand(
+      0,
+      tuning.tutorialGateAY,
+      tuning.tutorialGateAAngle,
+      tuning.tutorialGateALength,
+      config,
+      tutorialA,
+    ),
+    true,
+  );
+  assert.equal(
+    writePoseBand(
+      0,
+      tuning.tutorialGateBY,
+      tuning.tutorialGateBAngle,
+      tuning.tutorialGateBLength,
+      config,
+      next,
+    ),
+    true,
+  );
+  assert.equal(
+    bandsReachable(
+      tutorialA,
+      next,
+      tuning.tutorialGateA,
+      tuning.tutorialGateB,
+      tuning.tutorialGateB,
+    ),
+    true,
+  );
+  const tutorialB0 = next.y0;
+  const tutorialB1 = next.y1;
+  let minGap = Number.POSITIVE_INFINITY;
+  let pairs = 0;
+  for (let seed = 1; seed <= seeds; seed++) {
+    const cursor = createScheduleCursor();
+    let prevZ = tuning.tutorialGateB;
+    prev.y0 = tutorialB0;
+    prev.y1 = tutorialB1;
+    for (let chunk = 0; chunk < chunks; chunk++) {
+      const start = chunk * tuning.chunkLength;
+      const end = start + tuning.chunkLength;
+      const count = takeGroups(cursor, start, end, seed, BEAM_ONLY, slot);
+      for (let i = 0; i < count; i++) {
+        const group = slot[i];
+        rng.s = hazardStream(seed, group.index, STREAM_POSE);
+        validateScheduledGroup(group, rng, config, prev, prevZ, pose, next);
+        assert.equal(
+          acceptBeamPose(
+            pose.x,
+            pose.y,
+            pose.length * tuning.hazardHitboxScale,
+            tuning.barCrossSection * tuning.hazardHitboxScale,
+            pose.angle,
+            tuning.floorY,
+            tuning.ceilingY,
+            tuning.fairGap,
+          ),
+          true,
+          `illegal pose seed ${seed} at ${pose.z}`,
+        );
+        const gap = pose.z - prevZ;
+        if (gap < minGap) {
+          minGap = gap;
+        }
+        assert.equal(
+          bandsReachable(prev, next, prevZ, pose.z, group.distance),
+          true,
+          `unreachable seed ${seed} ${prevZ} -> ${pose.z}`,
+        );
+        prev.y0 = next.y0;
+        prev.y1 = next.y1;
+        prevZ = pose.z;
+        pairs += 1;
+      }
+    }
+  }
+  assert.ok(pairs > 1000);
+  assert.ok(minGap >= tuning.spacingEnd - 1e-6, `min gap ${minGap}`);
 });

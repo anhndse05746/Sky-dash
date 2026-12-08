@@ -194,7 +194,7 @@ test('planChunkBeams places only the two tutorial gates', () => {
     const count = planChunkBeams(chunk, config, scratch);
     for (let i = 0; i < count; i++) {
       const pose = scratch[i];
-      assert.ok(pose.z < tuning.tutorialEnd);
+      assert.ok(pose.z < tuning.spinnerUnlock);
       assert.ok(
         pose.z === tuning.tutorialGateA || pose.z === tuning.tutorialGateB,
       );
@@ -207,7 +207,7 @@ test('planChunkBeams places only the two tutorial gates', () => {
         assert.equal(pose.angle, BEAM_VERTICAL);
       }
     }
-    if (chunk * tuning.chunkLength >= tuning.tutorialEnd) {
+    if (chunk * tuning.chunkLength >= tuning.spinnerUnlock) {
       assert.equal(count, 0);
     }
   }

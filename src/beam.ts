@@ -153,6 +153,49 @@ export function blockedYAtCenterline(
   return { y0: centerY + dy0, y1: centerY + dy1 };
 }
 
+const openScratch = { y0: 0, y1: 0 };
+
+/** Largest open Y interval inside [floorY, ceilingY] at x = 0. A miss is the full corridor. */
+export function writeLargestOpenInterval(
+  centerX: number,
+  centerY: number,
+  hitLength: number,
+  hitThickness: number,
+  angle: number,
+  floorY: number,
+  ceilingY: number,
+  out: { y0: number; y1: number },
+): void {
+  const blocked = blockedYAtCenterline(
+    centerX,
+    centerY,
+    hitLength,
+    hitThickness,
+    angle,
+  );
+  if (!blocked) {
+    out.y0 = floorY;
+    out.y1 = ceilingY;
+    return;
+  }
+  const lo = blocked.y0 > floorY ? blocked.y0 : floorY;
+  const hi = blocked.y1 < ceilingY ? blocked.y1 : ceilingY;
+  if (lo >= hi) {
+    out.y0 = floorY;
+    out.y1 = ceilingY;
+    return;
+  }
+  const below = lo - floorY;
+  const above = ceilingY - hi;
+  if (below > above) {
+    out.y0 = floorY;
+    out.y1 = lo;
+    return;
+  }
+  out.y0 = hi;
+  out.y1 = ceilingY;
+}
+
 /** Largest open Y interval inside [floorY, ceilingY] at x = 0. A miss is the full corridor. */
 export function largestOpenGap(
   centerX: number,
@@ -163,25 +206,17 @@ export function largestOpenGap(
   floorY: number,
   ceilingY: number,
 ): number {
-  const span = ceilingY - floorY;
-  const blocked = blockedYAtCenterline(
+  writeLargestOpenInterval(
     centerX,
     centerY,
     hitLength,
     hitThickness,
     angle,
+    floorY,
+    ceilingY,
+    openScratch,
   );
-  if (!blocked) {
-    return span;
-  }
-  const lo = blocked.y0 > floorY ? blocked.y0 : floorY;
-  const hi = blocked.y1 < ceilingY ? blocked.y1 : ceilingY;
-  if (lo >= hi) {
-    return span;
-  }
-  const below = lo - floorY;
-  const above = ceilingY - hi;
-  return below > above ? below : above;
+  return openScratch.y1 - openScratch.y0;
 }
 
 /** Crosses x = 0 inside the corridor and leaves a gap of at least `fairGap`. */
@@ -364,19 +399,12 @@ function writeHandPlaced(
 const variantScratch: BeamVariant = { motion: 'static', phase: 0 };
 
 /**
- * #19 sets slide or swing from `distance` (absolute metres). Default is static.
- * Phase comes from `rng` so neighbouring gates do not share one.
+ * Variant hook. Default is static. #19 adds `distance` here when slide and
+ * swing scale with it. Phase comes from `rng`.
  */
-export function pickBeamVariant(
-  distance: number,
-  rng: RngState,
-  out: BeamVariant,
-): void {
+export function pickBeamVariant(rng: RngState, out: BeamVariant): void {
   out.motion = 'static';
   out.phase = rngNext(rng) * Math.PI * 2;
-  if (Number.isNaN(distance)) {
-    out.phase = 0;
-  }
 }
 
 /**
@@ -395,7 +423,7 @@ export function applyBeamVariant(
     gate.time = 0;
     return;
   }
-  pickBeamVariant(gate.z0, rng, variantScratch);
+  pickBeamVariant(rng, variantScratch);
   gate.motion = variantScratch.motion;
   gate.phase = variantScratch.phase;
   gate.time = 0;

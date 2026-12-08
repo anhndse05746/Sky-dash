@@ -9,16 +9,22 @@
  * and its lone first spawn is skipped. Registering an implementation later
  * does not change this walk.
  *
- * #19 picks slide or swing in `pickHazardVariant` and checks the moving gap
- * in `validateScheduledGroup`.
+ * #19 picks slide or swing in `pickHazardVariant`. `validateScheduledGroup`
+ * rerolls a pose the player cannot reach from the previous gate.
  */
 
 import {
+  acceptBeamPose,
+  BEAM_HORIZONTAL,
   chunkSeed,
   pickBeamVariant,
+  planBeamAt,
   rngNext,
+  writeLargestOpenInterval,
   type BeamMotion,
+  type BeamPlanConfig,
   type BeamVariant,
+  type PlannedBeam,
   type RngState,
 } from './beam.ts';
 import { tuning } from './config/tuning.ts';
@@ -166,13 +172,18 @@ export function rollKind(
   return last;
 }
 
+export type YBand = { y0: number; y1: number };
+
+const openScratch = { y0: 0, y1: 0 };
+const bandScratch: YBand = { y0: 0, y1: 0 };
+
 /**
- * #19 sets `group.variant` from distance. Beams go through `pickBeamVariant`.
- * Default motion is static.
+ * Variant hook. Beams go through `pickBeamVariant`. Default motion is static.
+ * #19 writes slide or swing there.
  */
 export function pickHazardVariant(group: ScheduledGroup, rng: RngState): void {
   if (group.kind === 'beam') {
-    pickBeamVariant(group.distance, rng, variantScratch);
+    pickBeamVariant(rng, variantScratch);
     group.variant = variantScratch.motion;
     group.phase = variantScratch.phase;
     return;
@@ -181,15 +192,203 @@ export function pickHazardVariant(group: ScheduledGroup, rng: RngState): void {
   group.phase = rngNext(rng) * Math.PI * 2;
 }
 
+/** Forward speed after travelling `distance` metres from the run start. */
+export function speedAt(distance: number): number {
+  const accel = tuning.speedRamp;
+  const start = tuning.startSpeed;
+  if (!(accel > 0)) {
+    return start;
+  }
+  const capTime = (tuning.maxSpeed - start) / accel;
+  const capDistance = start * capTime + 0.5 * accel * capTime * capTime;
+  if (distance >= capDistance) {
+    return tuning.maxSpeed;
+  }
+  const travelled = distance > 0 ? distance : 0;
+  const time =
+    (-start + Math.sqrt(start * start + 2 * accel * travelled)) / accel;
+  return start + accel * time;
+}
+
+/** Seconds to cover `distance` metres vertically from rest, thrust or fall. */
+export function verticalTime(distance: number, rising: boolean): number {
+  if (!(distance > 0)) {
+    return 0;
+  }
+  const accel = rising ? tuning.thrust - tuning.gravity : tuning.gravity;
+  const limit = rising ? tuning.maxRiseSpeed : tuning.maxFallSpeed;
+  if (!(accel > 0) || !(limit > 0)) {
+    return Number.POSITIVE_INFINITY;
+  }
+  const capTime = limit / accel;
+  const capDistance = 0.5 * accel * capTime * capTime;
+  if (distance <= capDistance) {
+    return Math.sqrt((2 * distance) / accel);
+  }
+  return capTime + (distance - capDistance) / limit;
+}
+
 /**
- * #19 checks the moving fair-gap here and may set `group.variant` back to
- * `static`. Return false to drop the group. Default keeps it.
+ * Capsule-center Y that fits inside an open corridor interval.
+ * Returns false when the gap is shorter than the capsule.
+ */
+export function writeCenterBand(
+  openY0: number,
+  openY1: number,
+  out: YBand,
+): boolean {
+  const half = tuning.playerHeight * 0.5;
+  const yMin = tuning.floorY + half;
+  const yMax = tuning.ceilingY - half;
+  const y0 = openY0 + half > yMin ? openY0 + half : yMin;
+  const y1 = openY1 - half < yMax ? openY1 - half : yMax;
+  if (y0 > y1) {
+    return false;
+  }
+  out.y0 = y0;
+  out.y1 = y1;
+  return true;
+}
+
+/** True when the player can move from `prev` to `next` before the bars meet. */
+export function bandsReachable(
+  prev: YBand,
+  next: YBand,
+  prevZ: number,
+  nextZ: number,
+  distance: number,
+): boolean {
+  if (prev.y0 <= next.y1 && next.y0 <= prev.y1) {
+    return true;
+  }
+  const rising = next.y0 > prev.y1;
+  const delta = rising ? next.y0 - prev.y1 : prev.y0 - next.y1;
+  const needed = verticalTime(delta, rising);
+  const speed = speedAt(distance);
+  if (!(speed > 0)) {
+    return false;
+  }
+  const available =
+    (nextZ - prevZ - tuning.barCrossSection) / speed - tuning.reachTimeMargin;
+  return needed <= available;
+}
+
+export function writePoseBand(
+  x: number,
+  y: number,
+  angle: number,
+  length: number,
+  config: BeamPlanConfig,
+  out: YBand,
+): boolean {
+  writeLargestOpenInterval(
+    x,
+    y,
+    length * config.hitboxScale,
+    config.crossSection * config.hitboxScale,
+    angle,
+    config.floorY,
+    config.ceilingY,
+    openScratch,
+  );
+  return writeCenterBand(openScratch.y0, openScratch.y1, out);
+}
+
+function poseLegal(
+  pose: PlannedBeam,
+  config: BeamPlanConfig,
+  previous: YBand | null,
+  previousZ: number,
+  distance: number,
+): boolean {
+  if (
+    !acceptBeamPose(
+      pose.x,
+      pose.y,
+      pose.length * config.hitboxScale,
+      config.crossSection * config.hitboxScale,
+      pose.angle,
+      config.floorY,
+      config.ceilingY,
+      config.fairGap,
+    )
+  ) {
+    return false;
+  }
+  if (
+    !writePoseBand(pose.x, pose.y, pose.angle, pose.length, config, bandScratch)
+  ) {
+    return false;
+  }
+  if (!previous) {
+    return true;
+  }
+  return bandsReachable(previous, bandScratch, previousZ, pose.z, distance);
+}
+
+function writeFallback(
+  z: number,
+  config: BeamPlanConfig,
+  previous: YBand | null,
+  previousZ: number,
+  out: PlannedBeam,
+): void {
+  const mid = (config.floorY + config.ceilingY) * 0.5;
+  const low = config.floorY + config.crossSection;
+  const high = config.ceilingY - config.crossSection;
+  let first = mid;
+  let second = high;
+  if (previous) {
+    const center = (previous.y0 + previous.y1) * 0.5;
+    first = center < mid ? high : low;
+    second = center < mid ? low : high;
+  }
+  out.x = 0;
+  out.z = z;
+  out.angle = BEAM_HORIZONTAL;
+  out.length = config.lengthMin;
+  out.y = first;
+  if (poseLegal(out, config, previous, previousZ, z)) {
+    return;
+  }
+  out.y = second;
+  if (poseLegal(out, config, previous, previousZ, z)) {
+    return;
+  }
+  out.y = mid;
+}
+
+/**
+ * Rolls a fair pose on `rng` (the group's pose stream). Rerolls while the
+ * open band cannot be reached from `previous`, then falls back to a
+ * horizontal bar. Writes the chosen center band into `bandOut`.
  */
 export function validateScheduledGroup(
   group: ScheduledGroup,
   rng: RngState,
-): boolean {
-  return Number.isFinite(group.distance) && Number.isFinite(rng.s);
+  config: BeamPlanConfig,
+  previous: YBand | null,
+  previousZ: number,
+  out: PlannedBeam,
+  bandOut: YBand,
+): void {
+  const attempts = config.rollAttempts > 0 ? config.rollAttempts : 1;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (!planBeamAt(group.distance, rng, config, out)) {
+      continue;
+    }
+    if (poseLegal(out, config, previous, previousZ, group.distance)) {
+      bandOut.y0 = bandScratch.y0;
+      bandOut.y1 = bandScratch.y1;
+      return;
+    }
+  }
+  writeFallback(group.distance, config, previous, previousZ, out);
+  if (!writePoseBand(out.x, out.y, out.angle, out.length, config, bandOut)) {
+    const half = tuning.playerHeight * 0.5;
+    bandOut.y0 = tuning.floorY + half;
+    bandOut.y1 = tuning.ceilingY - half;
+  }
 }
 
 function chooseKind(
@@ -225,25 +424,17 @@ export function takeGroups(
     const distance = cursor.distance;
     const index = cursor.index;
     const kind = chooseKind(cursor, runSeed, registry);
-    if (kind !== null && distance >= chunkStart) {
-      if (written >= out.length) {
-        throw new Error('hazard group buffer short');
-      }
+    if (kind !== null && distance >= chunkStart && written < out.length) {
       const group = out[written];
       group.index = index;
       group.distance = distance;
       group.kind = kind;
       cursor.rng.s = hazardStream(runSeed, index, STREAM_VARIANT);
       pickHazardVariant(group, cursor.rng);
-      if (validateScheduledGroup(group, cursor.rng)) {
-        written += 1;
-      }
+      written += 1;
     }
     const step = spacing(distance);
-    if (!(step > 0)) {
-      throw new Error('spacing must be positive');
-    }
-    cursor.distance = distance + step;
+    cursor.distance = distance + (step > 0 ? step : tuning.spacingEnd);
     cursor.index = index + 1;
   }
   return written;
